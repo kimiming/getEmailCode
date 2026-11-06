@@ -1,0 +1,530 @@
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  min-height: 100vh;
+  color: #1c2033;
+  background-color: #f7f6ff;
+  background-image:
+    radial-gradient(1000px 680px at 12% -10%, rgba(124, 58, 237, 0.2), transparent 62%),
+    radial-gradient(900px 640px at 102% 2%, rgba(56, 189, 248, 0.18), transparent 58%),
+    radial-gradient(760px 520px at 50% 112%, rgba(168, 85, 247, 0.12), transparent 62%),
+    linear-gradient(180deg, #faf9ff 0%, #f5f6fc 48%, #eef2ff 100%);
+  background-attachment: fixed;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(99, 102, 241, 0.13) 1px, transparent 1.2px);
+  background-size: 24px 24px;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.6), transparent 70%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.6), transparent 70%);
+}
+
+::selection {
+  background: rgba(109, 94, 252, 0.22);
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 52px 20px 44px;
+}
+
+.shell {
+  width: 100%;
+  max-width: 680px;
+}
+
+/* ---------- 顶部标题 ---------- */
+.hero {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #5b21b6;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(139, 92, 246, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+.eyebrow .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6d5efc, #38bdf8);
+  box-shadow: 0 0 0 3px rgba(109, 94, 252, 0.14);
+}
+
+.logo {
+  width: 64px;
+  height: 64px;
+  margin: 18px auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  color: #fff;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #6d5efc 0%, #a855f7 58%, #38bdf8 115%);
+  box-shadow: 0 16px 32px rgba(109, 94, 252, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(27px, 5.4vw, 36px);
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #1b1740;
+  background: linear-gradient(110deg, #2a2166 5%, #6d5efc 48%, #a855f7 78%, #0ea5e9 105%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.subtitle {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #676d82;
+}
+
+/* ---------- 主卡片 ---------- */
+.card.ant-card {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 24px 60px -24px rgba(64, 46, 142, 0.35), 0 2px 8px rgba(31, 35, 51, 0.04);
+  backdrop-filter: blur(18px);
+}
+
+.card .ant-card-body {
+  padding: 26px;
+}
+
+.search-row {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.email-input.ant-input-affix-wrapper {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 50px;
+  padding: 0 14px;
+  border-radius: 13px;
+  background: #f7f7fc;
+  border: 1px solid #e6e5f2;
+  font-size: 15px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.email-input.ant-input-affix-wrapper:hover {
+  border-color: #c9c2f7;
+  background: #fbfaff;
+}
+
+.email-input.ant-input-affix-wrapper-focused,
+.email-input.ant-input-affix-wrapper:focus-within {
+  background: #ffffff;
+  border-color: #8b7cfc;
+  box-shadow: 0 0 0 4px rgba(109, 94, 252, 0.12);
+}
+
+.email-input .ant-input {
+  background: transparent;
+  font-size: 15px;
+}
+
+.email-input .input-icon {
+  margin-right: 4px;
+  color: #8b8fa6;
+  font-size: 17px;
+}
+
+.fetch-btn.ant-btn {
+  flex: 0 0 auto;
+  min-width: 150px;
+  height: 50px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 13px;
+  font-size: 15px;
+  font-weight: 600;
+  background: linear-gradient(135deg, #6d5efc 0%, #8b5cf6 52%, #a855f7 100%);
+  box-shadow: 0 10px 22px rgba(109, 94, 252, 0.32);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.fetch-btn.ant-btn:not(:disabled):hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow: 0 14px 26px rgba(109, 94, 252, 0.38);
+}
+
+.fetch-btn.ant-btn:not(:disabled):active {
+  transform: translateY(0);
+}
+
+.hint {
+  margin: 10px 2px 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #8a8fa3;
+}
+
+/* ---------- 结果区 ---------- */
+.result-area {
+  margin-top: 22px;
+}
+
+.placeholder {
+  padding: 34px 20px;
+  text-align: center;
+  color: #8b90a5;
+  border: 1.5px dashed #dedbf0;
+  border-radius: 16px;
+  background: rgba(249, 249, 255, 0.7);
+}
+
+.placeholder > .anticon {
+  font-size: 26px;
+  color: #b0a9e8;
+  margin-bottom: 10px;
+}
+
+.placeholder p {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #5f6478;
+}
+
+.placeholder span {
+  font-size: 12.5px;
+  color: #979cb0;
+}
+
+.placeholder.loading .ant-spin {
+  margin-bottom: 14px;
+}
+
+.code-panel {
+  position: relative;
+  overflow: hidden;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid #ddd7fb;
+  background: linear-gradient(150deg, #f6f3ff 0%, #eef4ff 60%, #f5f0ff 100%);
+  animation: rise 0.3s ease-out;
+}
+
+.code-panel::after {
+  content: "";
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  right: -64px;
+  top: -84px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.16), transparent 70%);
+  pointer-events: none;
+}
+
+.code-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.code-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+.code-value {
+  position: relative;
+  z-index: 1;
+  margin: 14px 0 16px;
+  padding-left: 0.16em;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: clamp(38px, 8vw, 52px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.16em;
+  color: #4c1d95;
+  font-variant-numeric: tabular-nums;
+  animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.code-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.code-actions .ant-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: #4c1d95;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.82);
+  border-color: #dcd6fb;
+}
+
+.code-actions .ant-btn:hover {
+  color: #6d5efc;
+  border-color: #b8aef8;
+  background: #ffffff;
+}
+
+.mbox-tag.ant-tag {
+  margin-inline-end: 0;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: #6d5efc;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid #ddd6fe;
+}
+
+.meta-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 18px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed #d8d2f2;
+}
+
+.meta-item span {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 11.5px;
+  color: #8b8fa6;
+}
+
+.meta-item p {
+  margin: 0;
+  font-size: 12.8px;
+  line-height: 1.55;
+  color: #3a3f55;
+  word-break: break-word;
+}
+
+.result-alert.ant-alert {
+  border-radius: 14px;
+}
+
+.result-alert .ant-alert-description {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.latest-mail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: #6a7085;
+}
+
+.latest-subject {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #4b5066;
+}
+
+.mail-list {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #eceaf7;
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.mail-list-title {
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #8b8fa6;
+}
+
+.mail-list ul {
+  max-height: 170px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.mail-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(236, 234, 247, 0.8);
+}
+
+.mail-list li:last-child {
+  border-bottom: none;
+}
+
+.mail-id.ant-tag {
+  margin: 0;
+  font-size: 11px;
+  color: #6d5efc;
+  background: #f1eeff;
+  border: none;
+}
+
+.mail-subject {
+  min-width: 0;
+  font-size: 12.5px;
+  color: #4b5066;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: #9398ab;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 600px) {
+  .page {
+    align-items: flex-start;
+    padding: 28px 14px 30px;
+  }
+
+  .logo {
+    width: 56px;
+    height: 56px;
+    margin-top: 16px;
+    border-radius: 18px;
+    font-size: 26px;
+  }
+
+  .title {
+    font-size: 26px;
+  }
+
+  .subtitle {
+    font-size: 13.5px;
+  }
+
+  .card .ant-card-body {
+    padding: 18px;
+  }
+
+  .search-row {
+    flex-direction: column;
+  }
+
+  .fetch-btn.ant-btn {
+    width: 100%;
+  }
+
+  .code-panel {
+    padding: 16px;
+  }
+
+  .code-value {
+    letter-spacing: 0.14em;
+  }
+
+  .meta-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-panel,
+  .code-value {
+    animation: none;
+  }
+
+  .fetch-btn.ant-btn {
+    transition: none;
+  }
+}
