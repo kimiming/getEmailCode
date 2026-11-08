@@ -20,8 +20,6 @@ type ViewState =
   | { kind: "error"; message: string }
   | { kind: "success"; data: SuccessData };
 
-const EMAIL_STORAGE_KEY = "muse-code-email";
-
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -62,13 +60,6 @@ export default function HomePage() {
   const [view, setView] = useState<ViewState>({ kind: "idle" });
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(EMAIL_STORAGE_KEY);
-      if (saved) setEmail(saved);
-    } catch {
-      // 隐私模式下 localStorage 可能不可用，忽略即可
-    }
-
     if (window.matchMedia("(pointer: fine)").matches) {
       inputRef.current?.focus();
     }
@@ -115,12 +106,6 @@ export default function HomePage() {
     if (!looksValid) {
       message.warning(isFullEmail ? "邮箱格式看起来不正确" : "邮箱前缀格式不正确");
       return;
-    }
-
-    try {
-      window.localStorage.setItem(EMAIL_STORAGE_KEY, value);
-    } catch {
-      // 忽略存储失败
     }
 
     setView({ kind: "loading" });
