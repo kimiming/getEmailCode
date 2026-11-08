@@ -246,7 +246,7 @@ export default function HomePage() {
               showIcon
               icon={<ClockCircleOutlined />}
               message="暂未收到登录验证码"
-              description="邮箱连接正常，但还没有找到「Use code … to log in」主题的邮件，请稍等几秒后再试。"
+              description="邮箱连接正常，但还没有找到登录验证码邮件，请稍等几秒后再试。"
             />
 
             {data.mail && (
@@ -296,7 +296,7 @@ export default function HomePage() {
           </div>
 
           <h1 className="title">获取muse ai验证码</h1>
-          <p className="subtitle">输入邮箱地址，一键读取最新邮件主题中的登录验证码</p>
+          <p className="subtitle">输入邮箱地址，自动识别多语言邮件主题中的登录验证码</p>
         </header>
 
         <Card className="card" bordered={false}>
@@ -329,7 +329,7 @@ export default function HomePage() {
             </Button>
           </div>
 
-          <p className="hint">支持完整邮箱或前缀（自动补全 @yich8.com），验证码通常几秒内到达</p>
+          <p className="hint">支持完整邮箱或前缀（自动补全 @yich8.com），可识别中 / 英 / 越南 / 日 / 韩 / 俄 / 阿等多语言验证码</p>
 
           <div className="result-area">{renderResult()}</div>
         </Card>
