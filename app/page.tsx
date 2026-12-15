@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, App as AntdApp, Button, Card, Input, Spin, Tag } from "antd";
+import { Alert, App as AntdApp, Button, Card, Input, Modal, Spin, Tag } from "antd";
 import type { InputRef } from "antd";
 import {
   CheckCircleFilled,
@@ -9,6 +9,7 @@ import {
   CopyOutlined,
   KeyOutlined,
   MailOutlined,
+  PlayCircleFilled,
   SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import type { CodeResponse, MailSummary } from "@/lib/types";
@@ -57,14 +58,24 @@ function MailList({ mails }: { mails: MailSummary[] }) {
 export default function HomePage() {
   const { message } = AntdApp.useApp();
   const inputRef = useRef<InputRef>(null);
+  const tutorialVideoRef = useRef<HTMLVideoElement>(null);
   const [inputValue, setInputValue] = useState("");
   const [view, setView] = useState<ViewState>({ kind: "idle" });
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) {
       inputRef.current?.focus();
     }
   }, []);
+
+  useEffect(() => {
+    if (tutorialOpen) {
+      // 点击入口打开弹窗后直接播放；个别浏览器拦截自动播放时，
+      // 用户点视频上的播放按钮即可，封面和控制条都已就绪
+      tutorialVideoRef.current?.play().catch(() => undefined);
+    }
+  }, [tutorialOpen]);
 
   const copyCode = useCallback(
     async (code: string) => {
@@ -351,6 +362,17 @@ export default function HomePage() {
 
           <h1 className="title">获取muse ai验证码</h1>
           <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，自动识别最新验证码、换绑确认码、删手机号安全码和忘记密码重置码</p>
+
+          <button
+            type="button"
+            className="tutorial-btn"
+            onClick={() => setTutorialOpen(true)}
+            aria-haspopup="dialog"
+          >
+            <PlayCircleFilled className="tutorial-btn-icon" />
+            <span>使用视频教程</span>
+            <span className="tutorial-btn-duration">30秒看懂</span>
+          </button>
         </header>
 
         <Card className="card" bordered={false}>
@@ -408,6 +430,34 @@ export default function HomePage() {
 
         <p className="footer">验证码在服务端读取，yich6 的 key 不会拼在网址里 · 不会删除邮件</p>
       </main>
+
+      <Modal
+        title="使用视频教程"
+        open={tutorialOpen}
+        onCancel={() => setTutorialOpen(false)}
+        footer={null}
+        centered
+        destroyOnClose
+        width={400}
+        className="tutorial-modal"
+        maskClosable
+      >
+        <video
+          ref={tutorialVideoRef}
+          className="tutorial-video"
+          src="/tutorial.mp4"
+          poster="/tutorial-poster.jpg"
+          controls
+          autoPlay
+          playsInline
+          preload="metadata"
+        />
+        <ol className="tutorial-steps">
+          <li>打开 Muse，输入购买的邮箱，点「Continue」发送验证码</li>
+          <li>回到本页，粘贴卖家给的「邮箱----api」整行，点「获取验证码」</li>
+          <li>复制 6 位验证码，回到 Muse 输入即可登录</li>
+        </ol>
+      </Modal>
     </div>
   );
 }

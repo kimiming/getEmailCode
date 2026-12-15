@@ -123,6 +123,98 @@ body::before {
   color: #676d82;
 }
 
+/* ---------- 使用视频教程入口 ---------- */
+.tutorial-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 9px 18px 9px 14px;
+  border: 1px solid rgba(139, 92, 246, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 10px 24px -12px rgba(109, 94, 252, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  color: #4c1d95;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.tutorial-btn:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -12px rgba(109, 94, 252, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.tutorial-btn:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.tutorial-btn:focus-visible {
+  outline: 3px solid rgba(109, 94, 252, 0.4);
+  outline-offset: 2px;
+}
+
+.tutorial-btn-icon {
+  font-size: 22px;
+  color: #6d5efc;
+}
+
+.tutorial-btn-duration {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(109, 94, 252, 0.14), rgba(56, 189, 248, 0.16));
+  color: #5b21b6;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* ---------- 使用视频教程弹窗 ---------- */
+.tutorial-modal .ant-modal-content {
+  border-radius: 20px;
+  padding: 18px 18px 14px;
+  overflow: hidden;
+}
+
+.tutorial-modal .ant-modal-header {
+  margin-bottom: 12px;
+}
+
+.tutorial-modal .ant-modal-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: #1b1740;
+}
+
+.tutorial-video {
+  display: block;
+  width: 100%;
+  max-height: 68vh;
+  max-height: 68dvh;
+  aspect-ratio: 368 / 816;
+  object-fit: contain;
+  background: #0b0b14;
+  border-radius: 14px;
+}
+
+.tutorial-steps {
+  margin: 14px 2px 2px;
+  padding-left: 20px;
+  color: #4b5066;
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+
+.tutorial-steps li::marker {
+  color: #6d5efc;
+  font-weight: 700;
+}
+
 /* ---------- 主卡片 ---------- */
 .card.ant-card {
   border-radius: 22px;
@@ -515,6 +607,29 @@ body::before {
 
   .subtitle {
     font-size: 13.5px;
+  }
+
+  .tutorial-btn {
+    width: 100%;
+    max-width: 340px;
+    justify-content: center;
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .tutorial-modal {
+    max-width: calc(100vw - 24px);
+    margin: 12px auto;
+  }
+
+  .tutorial-modal .ant-modal-content {
+    padding: 16px 14px 12px;
+    border-radius: 18px;
+  }
+
+  .tutorial-video {
+    max-height: 62vh;
+    max-height: 62dvh;
   }
 
   .card .ant-card-body {
