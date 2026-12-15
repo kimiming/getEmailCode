@@ -1,10 +1,11 @@
-import type { CodeStatus, MailSummary } from "./types";
+import type { CodeStatus, CodeType, MailSummary } from "./types";
 
 export type MailItem = MailSummary & { content: string };
 
 export type MailAnalysis = {
   status: CodeStatus;
   code: string | null;
+  codeType: CodeType | null;
   mail: MailSummary | null;
   mails: MailSummary[];
 };
@@ -337,6 +338,44 @@ const EMAIL_CHANGE_WORDS = [
 
 const EMAIL_CHANGE_MATCHERS = compileMatchers(uniqueFolded(EMAIL_CHANGE_WORDS));
 
+/**
+ * 删手机号时 Meta 发的 8 位安全码（security code），各语言写法。
+ * 正文形如「Your security code is: 78035364」，主题通常不带码。
+ */
+const SECURITY_WORDS = [
+  "security code",
+  "安全码",
+  "安全碼",
+  "セキュリティコード",
+  "보안 코드",
+  "mã bảo mật",
+  "código de seguridad",
+  "código de segurança",
+  "code de sécurité",
+  "sicherheitscode",
+  "codice di sicurezza",
+  "код безопасности",
+  "код безпеки",
+  "رمز الأمان",
+  "รหัสความปลอดภัย",
+  "güvenlik kodu",
+  "kode keamanan",
+  "सुरक्षा कोड",
+  "κωδικός ασφαλείας",
+  "kod bezpieczeństwa",
+  "bezpečnostní kód",
+  "biztonsági kód",
+  "turvakoodi",
+  "cod de securitate",
+  "beveiligingscode",
+  "säkerhetskod",
+  "sikkerhedskode",
+  "sikkerhetskode",
+];
+
+const FOLDED_SECURITY_WORDS = uniqueFolded(SECURITY_WORDS);
+const SECURITY_MATCHERS = compileMatchers(FOLDED_SECURITY_WORDS);
+
 function containsAny(text: string, matchers: readonly WordMatcher[]): boolean {
   return matchers.some((match) => match(text));
 }
@@ -432,10 +471,12 @@ export function extractCodeFromSubject(subject: string): string | null {
   if (candidates.length === 0) return null;
 
   const hasLoginWord = containsAny(text, LOGIN_MATCHERS);
+  const hasSecurityWord = containsAny(text, SECURITY_MATCHERS);
 
   // 注册 / 换邮箱确认邮件不算登录验证码；
-  // 如果主题里明确有“登录”字样，则仍然按验证码处理。
-  if (!hasLoginWord && containsAny(text, CONFIRMATION_MATCHERS)) {
+  // 如果主题里明确有“登录”或“安全码”字样，则仍然按码处理
+  // （删手机号的 8 位安全码有时会出现在主题里）。
+  if (!hasLoginWord && !hasSecurityWord && containsAny(text, CONFIRMATION_MATCHERS)) {
     return null;
   }
 
@@ -470,26 +511,16 @@ function stripHtml(input: string): string {
 }
 
 /**
- * 从邮件正文（yich6 的 bodyPreview / bodyText）中提取 6 位验证码。
- *
- * yich6 常见来码形式是主题不带码、码在正文里，例如：
- * - 主题「为你的新 Meta 账户验证邮箱」，正文「请输入以下验证码… 验证码 851966 …」
- * - 正文「Use code 744487 to log in」/「認証コードは 123456 です」
- *
- * 正文里数字很多（地址、邮编、年份），所以只接受紧挨着“验证码 / 登录”
- * 关键词的 6 位数字；同一个码在正文里重复出现（bodyPreview 常重复一遍）
- * 时加分。8 位 security code（删手机用）不会被当成 muse 验证码。
- * 明确的换邮箱邮件不取，避免把换绑确认码当成登录码。
+ * 从正文里提取紧挨着关键词的指定位数数字。
+ * 正文里数字很多（地址、邮编、年份），所以必须有关键词在旁边；
+ * 同一个码重复出现（bodyPreview 常重复一遍）时加分。
  */
-export function extractCodeFromBody(content: string, subject = ""): string | null {
-  if (!content) return null;
-
-  const subjectText = foldText(subject);
-  if (containsAny(subjectText, EMAIL_CHANGE_MATCHERS)) return null;
-
-  const text = foldText(stripHtml(content));
-  if (!text) return null;
-
+function extractBodyCodeNearWords(
+  text: string,
+  digits: number,
+  wordsBefore: readonly string[],
+  wordsAfter: readonly string[]
+): string | null {
   type Scored = { value: string; score: number; index: number };
   const scored = new Map<string, Scored>();
 
@@ -500,22 +531,22 @@ export function extractCodeFromBody(content: string, subject = ""): string | nul
     }
   };
 
-  // 关键词在前：「验证码 851966」「code: 744487」「認証コードは123456」
-  for (const word of FOLDED_CODE_WORDS) {
+  // 关键词在前：「验证码 851966」「security code is: 78035364」「認証コードは123456」
+  for (const word of wordsBefore) {
     if (word.length < 2) continue;
     const prefix = ASCII_WORD_RE.test(word) ? `(?<![a-z0-9])${escapeRegExp(word)}(?![a-z0-9])` : escapeRegExp(word);
-    const re = new RegExp(`${prefix}[^0-9]{0,24}([0-9]{6})(?![0-9])`, "g");
+    const re = new RegExp(`${prefix}[^0-9]{0,24}([0-9]{${digits}})(?![0-9])`, "g");
     for (const match of text.matchAll(re)) {
-      const gap = (match[0].length - word.length - 6);
+      const gap = match[0].length - word.length - digits;
       addCandidate(match[1], match.index ?? 0, 100 - Math.max(gap, 0));
     }
   }
 
-  // 数字在前：「744487 is your login code」「123456 を入力してログイン」
-  for (const word of [...FOLDED_CODE_WORDS, ...FOLDED_LOGIN_WORDS]) {
+  // 数字在前：「744487 is your login code」「78035364 is your security code」
+  for (const word of wordsAfter) {
     if (word.length < 2) continue;
     const suffix = ASCII_WORD_RE.test(word) ? `(?<![a-z0-9])${escapeRegExp(word)}(?![a-z0-9])` : escapeRegExp(word);
-    const re = new RegExp(`(?<![0-9])([0-9]{6})(?![0-9])[^0-9]{0,32}?${suffix}`, "g");
+    const re = new RegExp(`(?<![0-9])([0-9]{${digits}})(?![0-9])[^0-9]{0,32}?${suffix}`, "g");
     for (const match of text.matchAll(re)) {
       addCandidate(match[1], match.index ?? 0, 70);
     }
@@ -524,14 +555,62 @@ export function extractCodeFromBody(content: string, subject = ""): string | nul
   if (scored.size === 0) return null;
 
   for (const candidate of scored.values()) {
-    // 同一个码在正文里出现多次，通常就是验证码本身（预览会重复一遍）
     const occurrences = text.split(candidate.value).length - 1;
     if (occurrences >= 2) candidate.score += 30;
-    // 越靠前越可信
     if (candidate.index < 200) candidate.score += 10;
   }
 
   return [...scored.values()].sort((a, b) => b.score - a.score || a.index - b.index)[0].value;
+}
+
+/**
+ * 从邮件正文（yich8 的内容 / yich6 的 bodyPreview、bodyText）中提取 6 位验证码。
+ *
+ * 常见来码形式是主题不带码、码在正文里，例如：
+ * - 主题「为你的新 Meta 账户验证邮箱」，正文「请输入以下验证码… 验证码 851966 …」
+ * - 正文「Use code 744487 to log in」/「認証コードは 123456 です」
+ *
+ * 明确的换邮箱邮件不取，避免把换绑确认码当成登录码。
+ * 8 位安全码由 extractSecurityCodeFromBody 单独提取，不会被截成 6 位。
+ */
+export function extractCodeFromBody(content: string, subject = ""): string | null {
+  if (!content) return null;
+
+  const subjectText = foldText(subject);
+  if (containsAny(subjectText, EMAIL_CHANGE_MATCHERS)) return null;
+
+  const text = foldText(stripHtml(content));
+  if (!text) return null;
+
+  return extractBodyCodeNearWords(
+    text,
+    6,
+    FOLDED_CODE_WORDS,
+    [...FOLDED_CODE_WORDS, ...FOLDED_LOGIN_WORDS]
+  );
+}
+
+/**
+ * 从邮件正文提取删手机号的 8 位安全码。
+ *
+ * 形如「Hi, Your security code is: 78035364 To help us confirm your identity…」，
+ * yich8 在邮件内容里，yich6 在 bodyPreview / bodyText 里，主题通常不带码。
+ * 只接受紧挨着“安全码 / security code”类关键词的 8 位数字，
+ * 避免把订单号、日期等 8 位数字误当安全码；主题已明确是安全码邮件时，
+ * 正文里紧挨着普通“code / 验证码”的 8 位数字也接受。
+ */
+export function extractSecurityCodeFromBody(content: string, subject = ""): string | null {
+  if (!content) return null;
+
+  const text = foldText(stripHtml(content));
+  if (!text) return null;
+
+  const subjectIsSecurity = containsAny(foldText(subject), SECURITY_MATCHERS);
+  const words = subjectIsSecurity
+    ? [...FOLDED_SECURITY_WORDS, ...FOLDED_CODE_WORDS]
+    : FOLDED_SECURITY_WORDS;
+
+  return extractBodyCodeNearWords(text, 8, words, words);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -725,11 +804,38 @@ export function detectMailError(raw: string): string | null {
 }
 
 /**
+ * 从单封邮件提取码：主题优先，其次正文 8 位安全码，再正文 6 位验证码。
+ * 主题里的 8 位数字按删手机号安全码处理，其余按验证码处理。
+ */
+function extractCodeFromMail(
+  item: MailItem
+): { code: string; codeType: CodeType } | null {
+  const subjectCode = extractCodeFromSubject(item.subject);
+  if (subjectCode) {
+    return {
+      code: subjectCode,
+      codeType: subjectCode.length === 8 ? "security" : "verification",
+    };
+  }
+
+  const securityCode = extractSecurityCodeFromBody(item.content, item.subject);
+  if (securityCode) {
+    return { code: securityCode, codeType: "security" };
+  }
+
+  const bodyCode = extractCodeFromBody(item.content, item.subject);
+  if (bodyCode) {
+    return { code: bodyCode, codeType: "verification" };
+  }
+
+  return null;
+}
+
+/**
  * 按到达时间（yich6 的 receivedAt）或 mbox_id / uid 从新到旧排序，
- * 取最新一封带验证码的邮件。
- *
- * 先扫主题（yich8 的登录码在主题里，确认类邮件不算登录码），
- * 主题没有码时再扫正文（yich6 的码常在 bodyPreview 里）。
+ * 取最新一封带码的邮件——6 位验证码和删手机号的 8 位安全码都算，
+ * 哪封最新就显示哪封的码，并标明类型，避免拿旧的登录码去填删手机、
+ * 或拿旧的安全码去填登录。
  */
 export function analyzeMail(items: MailItem[]): MailAnalysis {
   const timeOf = (item: MailItem): number => {
@@ -750,46 +856,28 @@ export function analyzeMail(items: MailItem[]): MailAnalysis {
 
   const mails = sorted.slice(0, 20).map(toSummary);
 
-  let codeMail: MailItem | null = null;
-  let code: string | null = null;
-
   for (const item of sorted) {
-    const extracted = extractCodeFromSubject(item.subject);
+    const extracted = extractCodeFromMail(item);
     if (extracted) {
-      codeMail = item;
-      code = extracted;
-      break;
+      return {
+        status: "code",
+        code: extracted.code,
+        codeType: extracted.codeType,
+        mail: toSummary(item),
+        mails,
+      };
     }
-  }
-
-  if (!codeMail) {
-    for (const item of sorted) {
-      const extracted = extractCodeFromBody(item.content, item.subject);
-      if (extracted) {
-        codeMail = item;
-        code = extracted;
-        break;
-      }
-    }
-  }
-
-  if (codeMail) {
-    return {
-      status: "code",
-      code,
-      mail: toSummary(codeMail),
-      mails,
-    };
   }
 
   if (sorted.length > 0) {
     return {
       status: "pending",
       code: null,
+      codeType: null,
       mail: mails[0],
       mails,
     };
   }
 
-  return { status: "empty", code: null, mail: null, mails: [] };
+  return { status: "empty", code: null, codeType: null, mail: null, mails: [] };
 }

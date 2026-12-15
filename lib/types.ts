@@ -11,12 +11,16 @@ export type MailSummary = {
 
 export type CodeStatus = "code" | "pending" | "empty";
 
+/** verification = 6 位登录/验证验证码；security = 删手机号的 8 位安全码 */
+export type CodeType = "verification" | "security";
+
 export type CodeSuccess = {
   ok: true;
   account: string;
   provider: MailProvider;
   status: CodeStatus;
   code: string | null;
+  codeType: CodeType | null;
   mail: MailSummary | null;
   mails: MailSummary[];
   fetchedAt: string;

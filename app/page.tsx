@@ -214,7 +214,8 @@ export default function HomePage() {
             <div className="code-panel" key={`${data.mail?.mboxId ?? 0}-${data.code}`}>
               <div className="code-head">
                 <span className="code-badge">
-                  <CheckCircleFilled /> 已获取验证码
+                  <CheckCircleFilled />{" "}
+                  {data.codeType === "security" ? "已获取8位安全码（删手机号）" : "已获取验证码"}
                 </span>
                 <span className="code-tags">
                   <Tag className="mbox-tag">{data.provider}</Tag>
@@ -226,11 +227,11 @@ export default function HomePage() {
                 </span>
               </div>
 
-              <div className="code-value">{data.code}</div>
+              <div className={data.code.length > 6 ? "code-value code-value--long" : "code-value"}>{data.code}</div>
 
               <div className="code-actions">
                 <Button icon={<CopyOutlined />} onClick={() => copyCode(data.code as string)}>
-                  复制验证码
+                  {data.codeType === "security" ? "复制安全码" : "复制验证码"}
                 </Button>
               </div>
 
@@ -276,8 +277,8 @@ export default function HomePage() {
               type="warning"
               showIcon
               icon={<ClockCircleOutlined />}
-              message="暂未收到验证码"
-              description={`${data.account} 连接正常，但还没有找到验证码邮件，请稍等几秒后再试。`}
+              message="暂未收到验证码 / 安全码"
+              description={`${data.account} 连接正常，但还没有找到验证码或8位安全码邮件，请稍等几秒后再试。`}
             />
 
             {data.mail && (
@@ -337,7 +338,7 @@ export default function HomePage() {
           </div>
 
           <h1 className="title">获取muse ai验证码</h1>
-          <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，自动识别最新验证码</p>
+          <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，自动识别最新验证码和删手机号8位安全码</p>
         </header>
 
         <Card className="card" bordered={false}>
@@ -386,7 +387,8 @@ export default function HomePage() {
           <p className="hint">
             yich8：填完整邮箱或前缀（自动补全 @yich8.com）。yich6：每个邮箱有独立 key，请粘贴整行
             邮箱----https://yich6.com/api/mail?...&amp;key=...（也支持邮箱----key）。
-            可识别中 / 英 / 越南 / 日 / 韩 / 俄 / 阿等多语言验证码，主题没有码时自动读正文。
+            可识别中 / 英 / 越南 / 日 / 韩 / 俄 / 阿等多语言 6 位验证码和删手机号的 8 位安全码，
+            主题没有码时自动读正文，哪封最新显示哪封。
           </p>
 
           <div className="result-area">{renderResult()}</div>

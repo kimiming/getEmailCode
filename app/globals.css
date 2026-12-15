@@ -300,6 +300,12 @@ body::before {
   animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
 
+/* 删手机号的 8 位安全码：字号略小，避免手机上溢出 */
+.code-value--long {
+  font-size: clamp(30px, 7vw, 44px);
+  letter-spacing: 0.1em;
+}
+
 .code-actions {
   position: relative;
   z-index: 1;
