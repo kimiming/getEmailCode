@@ -1,18 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, App as AntdApp, Button, Card, Input, Modal, Spin, Tag } from "antd";
-import type { InputRef } from "antd";
+import { Alert, App as AntdApp, Button, Modal, Spin, Tag } from "antd";
 import {
   CheckCircleFilled,
-  ClockCircleOutlined,
   CopyOutlined,
   KeyOutlined,
   MailOutlined,
   PlayCircleFilled,
   SafetyCertificateOutlined,
 } from "@ant-design/icons";
-import type { CodeResponse, MailSummary } from "@/lib/types";
+import type { CodeResponse } from "@/lib/types";
 
 type SuccessData = Extract<CodeResponse, { ok: true }>;
 type ViewState =
@@ -34,34 +32,42 @@ function formatTime(iso: string): string {
   });
 }
 
-function MailList({ mails }: { mails: MailSummary[] }) {
-  return (
-    <div className="mail-list">
-      <div className="mail-list-title">最近邮件</div>
-      <ul>
-        {mails.slice(0, 6).map((mail) => (
-          <li key={`${mail.mboxId}-${mail.subject}-${mail.receivedAt ?? ""}`}>
-            <Tag bordered={false} className="mail-id">
-              #{mail.mboxId}
-            </Tag>
-            <span className="mail-subject" title={mail.subject}>
-              {mail.subject || "（无主题）"}
-            </span>
-            {mail.receivedAt && <span className="mail-time">{formatTime(mail.receivedAt)}</span>}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
+type TutorialKey = "usage" | "password";
+
+const TUTORIALS: Record<
+  TutorialKey,
+  { title: string; src: string; poster: string; steps: string[] }
+> = {
+  usage: {
+    title: "使用视频教程",
+    src: "/tutorial.mp4",
+    poster: "/tutorial-poster.jpg",
+    steps: [
+      "打开 Muse，输入购买的邮箱，点「Continue」发送验证码",
+      "回到本页，粘贴卖家给的「邮箱----api」整行，点「获取验证码」",
+      "复制 6 位验证码，回到 Muse 输入即可登录",
+    ],
+  },
+  password: {
+    title: "换密码换邮箱视频教程",
+    src: "/tutorial-password.mp4",
+    poster: "/tutorial-password-poster.jpg",
+    steps: [
+      "先改密码：设置 → Meta 账户 → 登录与安全 → 更改密码 → 忘记密码",
+      "输入购买的邮箱，回到本页获取 8 位重置码，设置自己的新密码",
+      "再换邮箱：联系信息 → 添加邮箱，输入自己的邮箱，获取 6 位确认码",
+      "最后删除旧邮箱，只保留自己的邮箱",
+    ],
+  },
+};
 
 export default function HomePage() {
   const { message } = AntdApp.useApp();
-  const inputRef = useRef<InputRef>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const tutorialVideoRef = useRef<HTMLVideoElement>(null);
   const [inputValue, setInputValue] = useState("");
   const [view, setView] = useState<ViewState>({ kind: "idle" });
-  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorial, setTutorial] = useState<TutorialKey | null>(null);
 
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) {
@@ -70,12 +76,12 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (tutorialOpen) {
+    if (tutorial) {
       // 点击入口打开弹窗后直接播放；个别浏览器拦截自动播放时，
       // 用户点视频上的播放按钮即可，封面和控制条都已就绪
       tutorialVideoRef.current?.play().catch(() => undefined);
     }
-  }, [tutorialOpen]);
+  }, [tutorial]);
 
   const copyCode = useCallback(
     async (code: string) => {
@@ -286,54 +292,25 @@ export default function HomePage() {
               )}
             </div>
 
-            {data.mails.length > 1 && <MailList mails={data.mails} />}
           </>
         );
       }
 
-      if (data.status === "pending") {
-        return (
-          <>
-            {warningAlert}
-            <Alert
-              className="result-alert"
-              type="warning"
-              showIcon
-              icon={<ClockCircleOutlined />}
-              message="暂未收到验证码 / 确认码 / 安全码 / 重置码"
-              description={`${data.account} 连接正常，但还没有找到验证码、换绑确认码、8位安全码或忘记密码重置码邮件，请稍等几秒后再试。`}
-            />
-
-            {data.mail && (
-              <div className="latest-mail">
-                <span>最新邮件</span>
-                <Tag className="mbox-tag">
-                  {idLabel} {data.mail.mboxId}
-                </Tag>
-                <span className="latest-subject">{data.mail.subject || "（无主题）"}</span>
-                {data.mail.receivedAt && <span>{formatTime(data.mail.receivedAt)}</span>}
-              </div>
-            )}
-
-            {data.mails.length > 1 && <MailList mails={data.mails} />}
-          </>
-        );
-      }
-
+      // pending / empty 统一显示「还未来码」，不展示旧邮件，避免误用旧验证码
       return (
         <>
           {warningAlert}
-          <Alert
-            className="result-alert"
-            type="info"
-            showIcon
-            message="该邮箱暂无邮件"
-            description={
-              data.provider === "yich6"
-                ? `已连接 ${data.account}，但还没有收到发给这个邮箱的邮件；请先在 muse 里对这个邮箱发码，再回来获取。`
-                : "请确认邮箱地址是否正确；如果刚刚注册，请先完成注册流程后再获取验证码。"
-            }
-          />
+          <div className="pending-panel">
+            <div className="pending-title">还未来码</div>
+            <p className="pending-desc">
+              {data.stale
+                ? "5 分钟内没有收到新验证码，旧验证码已隐藏，不要用旧码。请先在 Muse 里重新发送，稍等几秒再点获取。"
+                : "5 分钟内还没有收到新验证码。请先在 Muse 里发送或重新发送，稍等几秒再点获取。"}
+            </p>
+            <p className="pending-account">
+              {data.account} · {formatTime(data.fetchedAt)} 查询
+            </p>
+          </div>
         </>
       );
     }
@@ -361,80 +338,116 @@ export default function HomePage() {
           </div>
 
           <h1 className="title">获取muse ai验证码</h1>
-          <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，自动识别最新验证码、换绑确认码、删手机号安全码和忘记密码重置码</p>
+          <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，一键获取最新验证码</p>
 
-          <button
-            type="button"
-            className="tutorial-btn"
-            onClick={() => setTutorialOpen(true)}
-            aria-haspopup="dialog"
-          >
-            <PlayCircleFilled className="tutorial-btn-icon" />
-            <span>使用视频教程</span>
-            <span className="tutorial-btn-duration">30秒看懂</span>
-          </button>
+          <div className="tutorial-row">
+            <button
+              type="button"
+              className="tutorial-btn"
+              onClick={() => setTutorial("usage")}
+              aria-haspopup="dialog"
+            >
+              <PlayCircleFilled className="tutorial-btn-icon" />
+              <span>使用视频教程</span>
+              <span className="tutorial-btn-duration">30秒</span>
+            </button>
+            <button
+              type="button"
+              className="tutorial-btn"
+              onClick={() => setTutorial("password")}
+              aria-haspopup="dialog"
+            >
+              <PlayCircleFilled className="tutorial-btn-icon" />
+              <span>换密码换邮箱教程</span>
+              <span className="tutorial-btn-duration">1分钟</span>
+            </button>
+          </div>
         </header>
 
-        <Card className="card" bordered={false}>
+        <div className="card">
           <div className="search-row">
-            <Input
-              ref={inputRef}
-              size="large"
-              className="email-input"
-              prefix={<MailOutlined className="input-icon" />}
-              placeholder="yich8 填邮箱；yich6 粘贴邮箱----api 整行"
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              onPaste={(event) => {
-                // 粘贴多行时只保留第一行，避免几行拼在一起
-                const text = event.clipboardData.getData("text");
-                if (text.includes("\n")) {
-                  event.preventDefault();
-                  setInputValue(
-                    text
-                      .split(/\r?\n/)
-                      .map((line) => line.trim())
-                      .find(Boolean) ?? ""
-                  );
-                }
-              }}
-              onPressEnter={handleFetch}
-              allowClear
-              maxLength={800}
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="邮箱地址或 yich6 邮箱 api"
-            />
+            <div className="email-input">
+              <MailOutlined className="input-icon" aria-hidden />
+              <input
+                ref={inputRef}
+                type="text"
+                inputMode="email"
+                enterKeyHint="search"
+                placeholder="yich8 填邮箱；yich6 粘贴邮箱----api 整行"
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                onPaste={(event) => {
+                  // 粘贴多行时只保留第一行，避免几行拼在一起
+                  const text = event.clipboardData.getData("text");
+                  if (text.includes("\n")) {
+                    event.preventDefault();
+                    setInputValue(
+                      text
+                        .split(/\r?\n/)
+                        .map((line) => line.trim())
+                        .find(Boolean) ?? ""
+                    );
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") handleFetch();
+                }}
+                maxLength={800}
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-label="邮箱地址或 yich6 邮箱 api"
+              />
+              {inputValue && (
+                <button
+                  type="button"
+                  className="input-clear"
+                  aria-label="清空输入"
+                  onClick={() => {
+                    setInputValue("");
+                    inputRef.current?.focus();
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
 
-            <Button
-              type="primary"
-              size="large"
+            <button
+              type="button"
               className="fetch-btn"
-              loading={loading}
+              disabled={loading}
               onClick={handleFetch}
-              icon={!loading ? <SafetyCertificateOutlined /> : undefined}
             >
-              {loading ? "获取中" : "获取验证码"}
-            </Button>
+              {loading ? (
+                <>
+                  <span className="fetch-spinner" aria-hidden />
+                  获取中
+                </>
+              ) : (
+                <>
+                  <SafetyCertificateOutlined aria-hidden />
+                  获取验证码
+                </>
+              )}
+            </button>
           </div>
 
           <p className="hint">
-            yich8：填完整邮箱或前缀（自动补全 @yich8.com）。yich6：每个邮箱有独立 key，请粘贴整行
-            邮箱----https://yich6.com/api/mail?...&amp;key=...（也支持邮箱----key）。
-            可识别中 / 英 / 西 / 越南 / 日 / 韩 / 俄 / 阿等多语言 6 位验证码、换绑邮箱确认码、删手机号 8 位安全码和忘记密码 8 位重置码，
-            主题没有码时自动读正文，哪封最新显示哪封。
+            yich8 填邮箱或前缀；yich6 粘贴「邮箱----api」整行。只显示 5 分钟内的最新验证码，旧码不会显示。
           </p>
 
           <div className="result-area">{renderResult()}</div>
-        </Card>
+        </div>
 
         <p className="footer">验证码在服务端读取，yich6 的 key 不会拼在网址里 · 不会删除邮件</p>
       </main>
 
       <Modal
-        title="使用视频教程"
-        open={tutorialOpen}
-        onCancel={() => setTutorialOpen(false)}
+        title={tutorial ? TUTORIALS[tutorial].title : ""}
+        open={tutorial !== null}
+        onCancel={() => setTutorial(null)}
         footer={null}
         centered
         destroyOnClose
@@ -442,21 +455,26 @@ export default function HomePage() {
         className="tutorial-modal"
         maskClosable
       >
-        <video
-          ref={tutorialVideoRef}
-          className="tutorial-video"
-          src="/tutorial.mp4"
-          poster="/tutorial-poster.jpg"
-          controls
-          autoPlay
-          playsInline
-          preload="metadata"
-        />
-        <ol className="tutorial-steps">
-          <li>打开 Muse，输入购买的邮箱，点「Continue」发送验证码</li>
-          <li>回到本页，粘贴卖家给的「邮箱----api」整行，点「获取验证码」</li>
-          <li>复制 6 位验证码，回到 Muse 输入即可登录</li>
-        </ol>
+        {tutorial && (
+          <>
+            <video
+              key={tutorial}
+              ref={tutorialVideoRef}
+              className="tutorial-video"
+              src={TUTORIALS[tutorial].src}
+              poster={TUTORIALS[tutorial].poster}
+              controls
+              autoPlay
+              playsInline
+              preload="metadata"
+            />
+            <ol className="tutorial-steps">
+              {TUTORIALS[tutorial].steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          </>
+        )}
       </Modal>
     </div>
   );

@@ -6,9 +6,14 @@ export type MailAnalysis = {
   status: CodeStatus;
   code: string | null;
   codeType: CodeType | null;
+  /** 有验证码邮件但已超过新鲜窗口，被隐藏 */
+  stale: boolean;
   mail: MailSummary | null;
   mails: MailSummary[];
 };
+
+/** 只显示最近 5 分钟内到达的验证码，旧码隐藏，避免用户误用 */
+export const FRESH_WINDOW_MS = 5 * 60 * 1000;
 
 const MBOX_LINE = /^[ \t]*mbox_id[ \t]*[：:]/i;
 
@@ -1064,16 +1069,30 @@ function extractCodeFromMail(
  * 取最新一封带码的邮件——验证码、换绑确认码、删手机号安全码和忘记密码重置码都算，
  * 哪封最新就显示哪封的码，并标明类型，避免拿旧的登录码去填删手机、
  * 或拿旧的安全码去填登录。
+ *
+ * 只认最近 5 分钟内到达的邮件：超过 5 分钟的旧验证码隐藏不显示
+ * （stale=true），页面提示还未来码，避免用户把旧码当新码用。
+ * yich8 接口不返回邮件时间，无法判断新旧，只能显示最新一封。
  */
-export function analyzeMail(items: MailItem[]): MailAnalysis {
+export function analyzeMail(items: MailItem[], now: number = Date.now()): MailAnalysis {
   const timeOf = (item: MailItem): number => {
     const parsed = item.receivedAt ? Date.parse(item.receivedAt) : Number.NaN;
     return Number.isNaN(parsed) ? 0 : parsed;
   };
 
+  const isFresh = (item: MailItem): boolean => {
+    if (!item.receivedAt) return true;
+    const t = Date.parse(item.receivedAt);
+    if (Number.isNaN(t)) return true;
+    const age = now - t;
+    // 允许 1 分钟时钟偏差（邮件时间略在未来）
+    return age <= FRESH_WINDOW_MS && age >= -60 * 1000;
+  };
+
   const sorted = [...items].sort(
     (a, b) => timeOf(b) - timeOf(a) || b.mboxId - a.mboxId
   );
+  const fresh = sorted.filter(isFresh);
   const toSummary = (item: MailItem): MailSummary => ({
     mboxId: item.mboxId,
     subject: item.subject,
@@ -1082,30 +1101,37 @@ export function analyzeMail(items: MailItem[]): MailAnalysis {
     receivedAt: item.receivedAt ?? null,
   });
 
-  const mails = sorted.slice(0, 20).map(toSummary);
+  const mails = fresh.slice(0, 20).map(toSummary);
 
-  for (const item of sorted) {
+  for (const item of fresh) {
     const extracted = extractCodeFromMail(item);
     if (extracted) {
       return {
         status: "code",
         code: extracted.code,
         codeType: extracted.codeType,
+        stale: false,
         mail: toSummary(item),
         mails,
       };
     }
   }
 
+  // 5 分钟内没码：看看是不是只有旧码（有旧码也要明确提示已隐藏）
+  const stale = sorted.some(
+    (item) => !isFresh(item) && extractCodeFromMail(item) !== null
+  );
+
   if (sorted.length > 0) {
     return {
       status: "pending",
       code: null,
       codeType: null,
-      mail: mails[0],
+      stale,
+      mail: mails[0] ?? null,
       mails,
     };
   }
 
-  return { status: "empty", code: null, codeType: null, mail: null, mails: [] };
+  return { status: "empty", code: null, codeType: null, stale: false, mail: null, mails: [] };
 }

@@ -26,6 +26,8 @@ export type CodeSuccess = {
   status: CodeStatus;
   code: string | null;
   codeType: CodeType | null;
+  /** 邮箱里有验证码邮件，但已超过 5 分钟，被隐藏不显示（避免误用旧码） */
+  stale?: boolean;
   mail: MailSummary | null;
   mails: MailSummary[];
   fetchedAt: string;
