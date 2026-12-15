@@ -2,27 +2,30 @@
 
 基于 **Next.js 14（App Router）+ Ant Design 5** 的验证码获取页面，可直接部署到 **Vercel**。
 
-输入邮箱地址 → 点击「获取验证码」→ 服务端读取邮箱 → 从邮件主题中提取最新验证码并展示，自动适配多语言邮件。
+yich8 输入邮箱、yich6 粘贴 `邮箱----api` 整行 → 点击「获取验证码」→ 服务端读取邮箱 → 从邮件主题（没有码时读正文）中提取最新验证码并展示，自动适配多语言邮件。
 
 ## 功能
 
 - 一个输入框 + 一个获取按钮，界面使用 Ant Design 组件
-- 支持完整邮箱，也支持只填前缀（自动补全 `@yich8.com`）
-- 服务端代理请求 HTTP 邮箱接口，避免 Vercel（HTTPS）下的混合内容拦截
-- 从邮件**主题**中提取验证码，自动识别多语言，例如：
+- **yich8**：密码固定，支持完整邮箱，也支持只填前缀（自动补全 `@yich8.com`），粘贴整行 `邮箱----密码` 也可以
+- **yich6**：每个邮箱有独立 key，必须粘贴整行 `邮箱----https://yich6.com/api/mail?domain=yich6.com&mail=...&top=1&full=1&key=...`；也支持 `邮箱----key` 和只粘贴 api 链接。只填 yich6 邮箱会提示补上 api，不会误查
+- 输入邮箱与 api 链接中的 `mail` 不一致时，页面会明确提示实际读取的是链接里的邮箱，避免粘错行还以为是自己的码
+- 服务端代理请求邮箱接口，避免 Vercel（HTTPS）下的混合内容拦截；yich6 的 key 通过 POST 发送，不会出现在网址和浏览器历史里
+- yich6 接口超时或返回 502 时服务端自动重试（只读请求），并明确报错，不会把接口故障误报成「没有邮件」
+- 从邮件**主题**中提取验证码，主题没有码时自动读**正文**（yich6 常见形式：主题「为你的新 Meta 账户验证邮箱」、码在 `bodyPreview` 里），自动识别多语言，例如：
   - 英文：`Use code 744487 to log in` → `744487`
   - 越南语：`Dùng mã 691874 để đăng nhập` → `691874`
   - 中文：`登录验证码：888888` → `888888`
   - 未来码：`Your confirmation code for Meta Account email change` → 提示「暂未收到登录验证码」
 - 支持英语、越南语、西班牙语、葡萄牙语、法语、德语、意大利语、俄语、阿拉伯语、日语、韩语、中文、泰语、土耳其语、印尼语、印地语等 20+ 种语言的常见写法
 - 支持阿拉伯-印度数字、天城文数字、泰文数字、全角数字等，自动转成 0-9
-- 展示验证码、邮件主题、发件人、收件人、`mbox_id`、获取时间，以及最近邮件列表
+- 展示验证码、邮箱类型（yich8 / yich6）、邮件主题、发件人、收件人、`mbox_id` / `uid`、邮件时间、获取时间，以及最近邮件列表
 - 验证码一键复制
 - 响应式布局，适配手机端
 
 ## 为什么需要服务端接口
 
-目标邮箱接口是 `http://mail.yich8.com/...`，而 Vercel 部署后页面是 HTTPS。浏览器会以混合内容（Mixed Content）为由拦截 HTTP 请求，因此本项目通过 `app/api/code` 在**服务端**请求邮箱接口，只把解析后的结果返回给页面，密码不会暴露给浏览器。
+yich8 邮箱接口是 `http://mail.yich8.com/...`，而 Vercel 部署后页面是 HTTPS，浏览器会以混合内容（Mixed Content）为由拦截 HTTP 请求；yich6 的 api 链接里带每个邮箱独立的 key，也不适合在浏览器里直接请求。因此本项目通过 `app/api/code` 在**服务端**请求邮箱接口，只把解析后的结果返回给页面。服务端只提取 yich6 链接中的 `mail` / `key` 并重拼链接（固定 `top=10&full=1`，避免最新一封不是验证码邮件时漏码），不会请求用户粘贴的任意网址。
 
 ## 本地运行
 
@@ -82,7 +85,8 @@ vercel --prod
 2. 提取主题中独立的 4-8 位数字。大多数验证码邮件主题里只有一个数字，此时直接作为验证码，不依赖具体语言（没有验证码 / 登录关键词时，会排除 1900-2099 的年份，避免把日期当成验证码）；
 3. 主题里有多个数字时，用多语言关键词（验证码 / 登录）计算距离并打分，优先选择离关键词更近、且为 6 位的数字；
 4. 注册 / 换邮箱确认类主题（如 `Your confirmation code for Meta Account email change`，且不含登录字样）不会当作登录验证码；
-5. 没有匹配到验证码时，页面提示「暂未收到登录验证码」，并显示最新一封邮件的主题，方便判断状态。
+5. 主题里没有码时，再从正文提取紧挨着「验证码 / 登录」关键词的 6 位数字（yich6 的 `bodyPreview` 形式），明确的换邮箱邮件不取，8 位 security code 不会被当成 muse 验证码；
+6. 没有匹配到验证码时，页面提示「暂未收到验证码」，并显示最新一封邮件的主题，方便判断状态。
 
 常见语言示例：
 
@@ -105,7 +109,17 @@ vercel --prod
 
 ## API
 
-`GET /api/code?email=9287iz6maol@yich8.com`
+页面走 POST，yich6 的 key 不进网址：
+
+```http
+POST /api/code
+Content-Type: application/json
+
+{"input": "9287iz6maol@yich8.com"}
+{"input": "abc@yich6.com----https://yich6.com/api/mail?domain=yich6.com&mail=abc%40yich6.com&top=1&full=1&key=xxxx"}
+```
+
+旧的 `GET /api/code?email=9287iz6maol@yich8.com` 仍然兼容（yich8）。
 
 成功响应示例：
 
@@ -113,6 +127,7 @@ vercel --prod
 {
   "ok": true,
   "account": "9287iz6maol@yich8.com",
+  "provider": "yich8",
   "status": "code",
   "code": "744487",
   "mail": {
@@ -136,8 +151,10 @@ vercel --prod
 `status` 取值：
 
 - `code`：已获取验证码
-- `pending`：有邮件，但没有登录验证码（还没来码）
-- `empty`：邮箱里没有邮件
+- `pending`：有邮件，但没有验证码（还没来码）
+- `empty`：还没有收到发给这个邮箱的邮件
+
+输入邮箱与 yich6 api 链接中的邮箱不一致时，响应会带 `warning` 字段说明实际读取的邮箱。
 
 失败响应：
 
@@ -147,8 +164,9 @@ vercel --prod
 
 ## 安全说明
 
-- 邮箱密码和接口密钥只会在服务端使用，不会发送到浏览器；
-- 请不要把 `.env.local` 提交到 Git；
+- yich8 邮箱密码和接口密钥只会在服务端使用，不会发送到浏览器；
+- yich6 的 key 由用户粘贴、经 POST 发到服务端读取，不拼在网址里，服务端不记录上游链接；只允许 `https://yich6.com/api/mail`，粘贴其它网址会被拒绝；
+- 请不要把 `.env.local` 提交到 Git，也不要把带 key 的 yich6 整行发给不信任的人——拿到整行就能读这个邮箱的邮件；
 - 公网部署后，任何访问者都可以通过该页面查询 `yich8.com` 域名下任意邮箱的邮件主题。若不希望如此，可以在 `app/api/code/route.ts` 中增加访问口令、邮箱白名单或限流；
 - 页面已设置 `robots: noindex`，避免被搜索引擎收录。
 
@@ -163,6 +181,7 @@ app/
   page.tsx            # 页面 UI（Ant Design）
   providers.tsx       # Ant Design 主题 / 中文语言包
 lib/
-  mail.ts             # 邮件响应解析与多语言验证码提取
+  input.ts            # 输入解析：yich8 邮箱 / yich6 邮箱----api
+  mail.ts             # 邮件响应解析与多语言验证码提取（主题 + 正文）
   types.ts            # 前后端共享类型
 ```

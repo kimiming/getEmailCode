@@ -305,6 +305,38 @@ const CODE_MATCHERS = compileMatchers(FOLDED_CODE_WORDS);
 const LOGIN_MATCHERS = compileMatchers(FOLDED_LOGIN_WORDS);
 const CONFIRMATION_MATCHERS = compileMatchers(FOLDED_CONFIRMATION_WORDS);
 
+/**
+ * 明确的“换邮箱”类邮件。正文兜底提取时只排除这一类，
+ * 普通的 Meta 账户邮箱验证（注册时正文里的 6 位码）仍然可以取，
+ * 这正是 yich6 邮箱常见的来码形式：主题不带码，码在 bodyPreview 里。
+ */
+const EMAIL_CHANGE_WORDS = [
+  "email change",
+  "change your email",
+  "change the email",
+  "邮箱变更",
+  "变更邮箱",
+  "換綁郵箱",
+  "换绑邮箱",
+  "更改邮箱",
+  "更改郵箱",
+  "メールアドレス変更",
+  "이메일 변경",
+  "thay đổi email",
+  "cambiar el correo",
+  "changer l'adresse",
+  "e-mail ändern",
+  "cambiare l'email",
+  "alterar o e-mail",
+  "изменение почты",
+  "تغيير البريد",
+  "เปลี่ยนอีเมล",
+  "e-posta değiştir",
+  "ubah email",
+];
+
+const EMAIL_CHANGE_MATCHERS = compileMatchers(uniqueFolded(EMAIL_CHANGE_WORDS));
+
 function containsAny(text: string, matchers: readonly WordMatcher[]): boolean {
   return matchers.some((match) => match(text));
 }
@@ -421,6 +453,87 @@ export function extractCodeFromSubject(subject: string): string | null {
   return pickBestCandidate(text, usableCandidates, hasCodeWord, hasLoginWord);
 }
 
+/** 去掉 HTML 标签并还原常见实体，让正文可以按纯文本提取 */
+function stripHtml(input: string): string {
+  return input
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * 从邮件正文（yich6 的 bodyPreview / bodyText）中提取 6 位验证码。
+ *
+ * yich6 常见来码形式是主题不带码、码在正文里，例如：
+ * - 主题「为你的新 Meta 账户验证邮箱」，正文「请输入以下验证码… 验证码 851966 …」
+ * - 正文「Use code 744487 to log in」/「認証コードは 123456 です」
+ *
+ * 正文里数字很多（地址、邮编、年份），所以只接受紧挨着“验证码 / 登录”
+ * 关键词的 6 位数字；同一个码在正文里重复出现（bodyPreview 常重复一遍）
+ * 时加分。8 位 security code（删手机用）不会被当成 muse 验证码。
+ * 明确的换邮箱邮件不取，避免把换绑确认码当成登录码。
+ */
+export function extractCodeFromBody(content: string, subject = ""): string | null {
+  if (!content) return null;
+
+  const subjectText = foldText(subject);
+  if (containsAny(subjectText, EMAIL_CHANGE_MATCHERS)) return null;
+
+  const text = foldText(stripHtml(content));
+  if (!text) return null;
+
+  type Scored = { value: string; score: number; index: number };
+  const scored = new Map<string, Scored>();
+
+  const addCandidate = (value: string, index: number, score: number) => {
+    const existing = scored.get(value);
+    if (!existing || score > existing.score) {
+      scored.set(value, { value, score, index });
+    }
+  };
+
+  // 关键词在前：「验证码 851966」「code: 744487」「認証コードは123456」
+  for (const word of FOLDED_CODE_WORDS) {
+    if (word.length < 2) continue;
+    const prefix = ASCII_WORD_RE.test(word) ? `(?<![a-z0-9])${escapeRegExp(word)}(?![a-z0-9])` : escapeRegExp(word);
+    const re = new RegExp(`${prefix}[^0-9]{0,24}([0-9]{6})(?![0-9])`, "g");
+    for (const match of text.matchAll(re)) {
+      const gap = (match[0].length - word.length - 6);
+      addCandidate(match[1], match.index ?? 0, 100 - Math.max(gap, 0));
+    }
+  }
+
+  // 数字在前：「744487 is your login code」「123456 を入力してログイン」
+  for (const word of [...FOLDED_CODE_WORDS, ...FOLDED_LOGIN_WORDS]) {
+    if (word.length < 2) continue;
+    const suffix = ASCII_WORD_RE.test(word) ? `(?<![a-z0-9])${escapeRegExp(word)}(?![a-z0-9])` : escapeRegExp(word);
+    const re = new RegExp(`(?<![0-9])([0-9]{6})(?![0-9])[^0-9]{0,32}?${suffix}`, "g");
+    for (const match of text.matchAll(re)) {
+      addCandidate(match[1], match.index ?? 0, 70);
+    }
+  }
+
+  if (scored.size === 0) return null;
+
+  for (const candidate of scored.values()) {
+    // 同一个码在正文里出现多次，通常就是验证码本身（预览会重复一遍）
+    const occurrences = text.split(candidate.value).length - 1;
+    if (occurrences >= 2) candidate.score += 30;
+    // 越靠前越可信
+    if (candidate.index < 200) candidate.score += 10;
+  }
+
+  return [...scored.values()].sort((a, b) => b.score - a.score || a.index - b.index)[0].value;
+}
+
 /* -------------------------------------------------------------------------- */
 /* 邮件响应解析                                                                */
 /* -------------------------------------------------------------------------- */
@@ -475,16 +588,47 @@ function normalizeJsonItem(record: JsonRecord): MailItem {
     for (const key of keys) {
       const value = record[key];
       if (typeof value === "string" && value.trim()) return value.trim();
+      // yich6 的 to / recipients 是数组
+      if (Array.isArray(value)) {
+        const joined = value
+          .filter((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()))
+          .map((entry) => entry.trim())
+          .join(", ");
+        if (joined) return joined;
+      }
     }
     return "";
   };
 
+  const from = pick("sender", "from", "发件人");
+  const fromName = pick("fromName", "senderName");
+  const sender =
+    fromName && from && from.includes("@") && !from.includes(fromName)
+      ? `${fromName} <${from}>`
+      : from || fromName;
+
+  const receivedAt = pick("receivedAt", "date", "time", "createdAt", "收件时间");
+
   return {
-    mboxId: Number(record.mbox_id ?? record.mboxId ?? record.id ?? 0) || 0,
+    // yich8 是 mbox_id，yich6 是 uid / id
+    mboxId: Number(record.mbox_id ?? record.mboxId ?? record.uid ?? record.id ?? 0) || 0,
     subject: pick("subject", "主题", "title"),
-    sender: pick("sender", "from", "发件人"),
-    recipient: pick("recipient", "to", "收件人"),
-    content: pick("content", "body", "html", "内容"),
+    sender,
+    recipient: pick("recipient", "to", "recipients", "收件人"),
+    // yich6 的码在 bodyPreview / bodyText 里，优先取纯文本正文
+    content: pick(
+      "bodyText",
+      "bodyPreview",
+      "text",
+      "content",
+      "body",
+      "preview",
+      "snippet",
+      "html",
+      "bodyHtml",
+      "内容"
+    ),
+    receivedAt: receivedAt || null,
   };
 }
 
@@ -500,7 +644,13 @@ function collectJsonItems(value: unknown, depth = 0): MailItem[] {
   if (typeof value !== "object") return [];
 
   const record = value as JsonRecord;
-  if (typeof record.mbox_id !== "undefined" || typeof record.subject === "string") {
+  // yich6 接口报错时 success=false，错误信息由 detectMailError 处理
+  if (record.success === false) return [];
+
+  if (
+    typeof record.mbox_id !== "undefined" ||
+    (typeof record.subject === "string" && !Array.isArray(record.emails))
+  ) {
     return [normalizeJsonItem(record)];
   }
 
@@ -547,20 +697,55 @@ export function detectMailError(raw: string): string | null {
   if (/<b>Warning<\/b>|Fatal error|Parse error/i.test(raw)) {
     return "邮箱服务返回异常，请稍后重试";
   }
+
+  // yich6 接口以 JSON 报错：{"success":false,"error":"..."}
+  const text = raw.replace(/^\uFEFF/, "").trim();
+  if (text.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(text) as JsonRecord;
+      if (parsed.success === false) {
+        const detail = [parsed.error, parsed.message, parsed.msg]
+          .find((value): value is string => typeof value === "string" && Boolean(value.trim()))
+          ?.trim()
+          // 不把上游回显的 key 等凭证带回页面
+          .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "***")
+          .slice(0, 120);
+
+        if (detail && /key|unauthor|invalid|forbidden|密钥|无效|过期|权限/i.test(detail)) {
+          return "yich6 api 链接无效或 key 不对，请确认粘贴的是完整的邮箱----api 整行";
+        }
+        return detail ? `yich6 邮箱接口返回错误：${detail}` : "yich6 邮箱接口返回错误，请稍后重试";
+      }
+    } catch {
+      // 不是合法 JSON，忽略
+    }
+  }
+
   return null;
 }
 
 /**
- * 按 mbox_id 从大到小排序（越大越新），优先取最新一封带验证码主题的邮件。
- * 只有能提取出验证码的主题才算来码；确认类邮件视为未收到登录码。
+ * 按到达时间（yich6 的 receivedAt）或 mbox_id / uid 从新到旧排序，
+ * 取最新一封带验证码的邮件。
+ *
+ * 先扫主题（yich8 的登录码在主题里，确认类邮件不算登录码），
+ * 主题没有码时再扫正文（yich6 的码常在 bodyPreview 里）。
  */
 export function analyzeMail(items: MailItem[]): MailAnalysis {
-  const sorted = [...items].sort((a, b) => b.mboxId - a.mboxId);
+  const timeOf = (item: MailItem): number => {
+    const parsed = item.receivedAt ? Date.parse(item.receivedAt) : Number.NaN;
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
+  const sorted = [...items].sort(
+    (a, b) => timeOf(b) - timeOf(a) || b.mboxId - a.mboxId
+  );
   const toSummary = (item: MailItem): MailSummary => ({
     mboxId: item.mboxId,
     subject: item.subject,
     sender: item.sender,
     recipient: item.recipient,
+    receivedAt: item.receivedAt ?? null,
   });
 
   const mails = sorted.slice(0, 20).map(toSummary);
@@ -574,6 +759,17 @@ export function analyzeMail(items: MailItem[]): MailAnalysis {
       codeMail = item;
       code = extracted;
       break;
+    }
+  }
+
+  if (!codeMail) {
+    for (const item of sorted) {
+      const extracted = extractCodeFromBody(item.content, item.subject);
+      if (extracted) {
+        codeMail = item;
+        code = extracted;
+        break;
+      }
     }
   }
 

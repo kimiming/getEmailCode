@@ -1,29 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { parseCodeInput } from "@/lib/input";
 import { analyzeMail, detectMailError, parseMailPayload } from "@/lib/mail";
+import type { MailProvider } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+// yich6 接口偶尔很慢或返回 502，需要留出自动重试的时间
+export const maxDuration = 60;
 
 const DEFAULT_BASE_URL = "http://mail.yich8.com/api/controller.php";
 const DEFAULT_DOMAIN = "yich8.com";
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-function normalizeEmail(input: string): string | null {
-  let value = input.trim();
-  if (!value || value.length > 254 || /\s/.test(value)) return null;
-
-  if (!value.includes("@")) {
-    value = `${value}@${process.env.MAIL_DOMAIN?.trim() || DEFAULT_DOMAIN}`;
-  }
-
-  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value)) {
-    return null;
-  }
-
-  return value;
-}
-
-function buildMailUrl(email: string): URL {
+function buildYich8Url(email: string): URL {
   const url = new URL(process.env.MAIL_API_BASE?.trim() || DEFAULT_BASE_URL);
 
   url.searchParams.set("imap_key", process.env.MAIL_IMAP_KEY?.trim() || "imap_hehe6688hdhd985");
@@ -63,60 +52,163 @@ function decodeBody(buffer: ArrayBuffer, contentType: string | null): string {
   return utf8;
 }
 
-export async function GET(request: NextRequest) {
-  const email = normalizeEmail(request.nextUrl.searchParams.get("email") ?? "");
-  if (!email) {
-    return NextResponse.json({ ok: false, error: "请输入有效的邮箱地址" }, { status: 400 });
+type UpstreamResult =
+  | { ok: true; text: string; attempts: number }
+  | { ok: false; status: number; error: string; attempts: number };
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 读取上游邮箱接口。yich6 接口经常超时或 502（只读请求，可安全重试），
+ * 因此失败时自动重试；yich8 同样重试一次。任何情况下都不记录上游链接，
+ * 避免 yich6 的 key 进入日志。
+ */
+async function fetchUpstream(url: URL, provider: MailProvider): Promise<UpstreamResult> {
+  const maxAttempts = provider === "yich6" ? 3 : 2;
+  const timeoutMs = provider === "yich6" ? 17_000 : 20_000;
+  const label = provider === "yich6" ? "yich6 邮箱接口" : "邮箱服务";
+
+  let lastStatus = 502;
+  let lastError = `${label}连接失败，请稍后重试`;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (attempt > 1) await sleep(attempt === 2 ? 1_000 : 2_000);
+
+    try {
+      const upstream = await fetch(url, {
+        cache: "no-store",
+        redirect: "follow",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          accept: "application/json, text/plain, text/html;q=0.9, */*;q=0.8",
+          "user-agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
+        },
+      });
+
+      const buffer = await upstream.arrayBuffer();
+      if (buffer.byteLength > MAX_BODY_BYTES) {
+        return { ok: false, status: 502, error: "邮件内容过大，暂时无法解析", attempts: attempt };
+      }
+
+      const text = decodeBody(buffer, upstream.headers.get("content-type"));
+
+      if (upstream.ok) {
+        const upstreamError = detectMailError(text);
+        if (!upstreamError) {
+          return { ok: true, text, attempts: attempt };
+        }
+        // key 无效、邮箱不存在这类错误重试也没用，直接返回
+        if (/api 链接无效|key 不对/.test(upstreamError)) {
+          return { ok: false, status: 400, error: upstreamError, attempts: attempt };
+        }
+        if (upstreamError.startsWith("未找到该邮箱")) {
+          return { ok: false, status: 502, error: upstreamError, attempts: attempt };
+        }
+        lastStatus = 502;
+        lastError = upstreamError;
+        continue;
+      }
+
+      // 上游非 200：先看它有没有给出可读的错误信息（如 yich6 的 JSON 报错）
+      const upstreamError = detectMailError(text);
+      if (upstreamError && /api 链接无效|key 不对/.test(upstreamError)) {
+        return { ok: false, status: 400, error: upstreamError, attempts: attempt };
+      }
+      if (upstream.status === 401 || upstream.status === 403) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            provider === "yich6"
+              ? "yich6 api 链接无效或 key 不对，请确认粘贴的是完整的邮箱----api 整行"
+              : "邮箱服务拒绝访问，请稍后重试",
+          attempts: attempt,
+        };
+      }
+
+      lastStatus = upstream.status >= 500 ? 502 : upstream.status;
+      lastError = `${label}返回异常（${upstream.status}）`;
+      // 4xx（除上面已处理的）重试无意义
+      if (upstream.status < 500) break;
+    } catch (error) {
+      const timedOut =
+        error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+      lastStatus = timedOut ? 504 : 502;
+      lastError = timedOut ? `读取${label}超时` : `${label}连接失败`;
+    }
   }
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(buildMailUrl(email), {
-      cache: "no-store",
-      redirect: "follow",
-      signal: AbortSignal.timeout(20_000),
-      headers: {
-        accept: "text/plain, application/json, text/html;q=0.9, */*;q=0.8",
-        "user-agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
-      },
-    });
-  } catch (error) {
-    const timedOut =
-      error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+  return {
+    ok: false,
+    status: lastStatus,
+    error: `${lastError}，已自动重试 ${maxAttempts} 次仍失败，请稍后再试（不是邮箱里没有邮件）`,
+    attempts: maxAttempts,
+  };
+}
+
+async function handleCodeRequest(rawInput: string): Promise<NextResponse> {
+  const parsed = parseCodeInput(
+    rawInput,
+    process.env.MAIL_DOMAIN?.trim() || DEFAULT_DOMAIN
+  );
+  if (!parsed.ok) {
+    return NextResponse.json({ ok: false, error: parsed.error }, { status: 400 });
+  }
+
+  const upstreamUrl = parsed.upstreamUrl ?? buildYich8Url(parsed.account);
+  const result = await fetchUpstream(upstreamUrl, parsed.provider);
+
+  if (!result.ok) {
     return NextResponse.json(
-      { ok: false, error: timedOut ? "读取邮箱超时，请稍后重试" : "邮箱服务连接失败，请稍后重试" },
-      { status: timedOut ? 504 : 502 }
+      { ok: false, error: result.error },
+      { status: result.status, headers: { "cache-control": "no-store, max-age=0" } }
     );
   }
 
-  if (!upstream.ok) {
-    return NextResponse.json(
-      { ok: false, error: `邮箱服务返回异常（${upstream.status}），请稍后重试` },
-      { status: 502 }
-    );
-  }
-
-  const buffer = await upstream.arrayBuffer();
-  if (buffer.byteLength > 8 * 1024 * 1024) {
-    return NextResponse.json({ ok: false, error: "邮件内容过大，暂时无法解析" }, { status: 502 });
-  }
-
-  const text = decodeBody(buffer, upstream.headers.get("content-type"));
-  const upstreamError = detectMailError(text);
-  if (upstreamError) {
-    return NextResponse.json({ ok: false, error: upstreamError }, { status: 502 });
-  }
-
-  const analysis = analyzeMail(parseMailPayload(text));
+  const analysis = analyzeMail(parseMailPayload(result.text));
 
   return NextResponse.json(
     {
       ok: true,
-      account: email,
+      account: parsed.account,
+      provider: parsed.provider,
+      ...(parsed.warning ? { warning: parsed.warning } : {}),
       ...analysis,
       fetchedAt: new Date().toISOString(),
     },
     { headers: { "cache-control": "no-store, max-age=0" } }
   );
+}
+
+/** 兼容旧的 GET 调用（yich8）；页面本身改走 POST，yich6 的 key 不进网址 */
+export async function GET(request: NextRequest) {
+  const input =
+    request.nextUrl.searchParams.get("input") ??
+    request.nextUrl.searchParams.get("email") ??
+    "";
+  return handleCodeRequest(input);
+}
+
+export async function POST(request: NextRequest) {
+  let input = "";
+
+  try {
+    const contentType = request.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      const body = (await request.json()) as { input?: unknown; email?: unknown };
+      input =
+        typeof body.input === "string"
+          ? body.input
+          : typeof body.email === "string"
+            ? body.email
+            : "";
+    } else {
+      input = await request.text();
+    }
+  } catch {
+    input = "";
+  }
+
+  return handleCodeRequest(input);
 }

@@ -39,13 +39,14 @@ function MailList({ mails }: { mails: MailSummary[] }) {
       <div className="mail-list-title">最近邮件</div>
       <ul>
         {mails.slice(0, 6).map((mail) => (
-          <li key={`${mail.mboxId}-${mail.subject}`}>
+          <li key={`${mail.mboxId}-${mail.subject}-${mail.receivedAt ?? ""}`}>
             <Tag bordered={false} className="mail-id">
               #{mail.mboxId}
             </Tag>
             <span className="mail-subject" title={mail.subject}>
               {mail.subject || "（无主题）"}
             </span>
+            {mail.receivedAt && <span className="mail-time">{formatTime(mail.receivedAt)}</span>}
           </li>
         ))}
       </ul>
@@ -56,7 +57,7 @@ function MailList({ mails }: { mails: MailSummary[] }) {
 export default function HomePage() {
   const { message } = AntdApp.useApp();
   const inputRef = useRef<InputRef>(null);
-  const [email, setEmail] = useState("");
+  const [inputValue, setInputValue] = useState("");
   const [view, setView] = useState<ViewState>({ kind: "idle" });
 
   useEffect(() => {
@@ -91,32 +92,58 @@ export default function HomePage() {
   const handleFetch = useCallback(async () => {
     if (view.kind === "loading") return;
 
-    const value = email.trim();
+    const value =
+      inputValue
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean) ?? "";
     if (!value) {
       message.warning("请先输入邮箱地址");
       inputRef.current?.focus();
       return;
     }
 
-    const isFullEmail = value.includes("@");
-    const looksValid = isFullEmail
-      ? /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value)
-      : /^[A-Za-z0-9._%+-]+$/.test(value);
-
-    if (!looksValid) {
-      message.warning(isFullEmail ? "邮箱格式看起来不正确" : "邮箱前缀格式不正确");
+    // yich6：整行 邮箱----api / 邮箱----key，或只粘贴 api 链接
+    const isYich6Line = /-{4,}/.test(value) || /^https?:\/\//i.test(value);
+    if (isYich6Line) {
+      const looksLikeYich6 =
+        /yich6\.com\/api\/mail/i.test(value) ||
+        /^[A-Za-z0-9._%+-]+@yich6\.com-{4,}[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/i.test(value) ||
+        /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}-{4,}\S+$/.test(value);
+      if (!looksLikeYich6) {
+        message.warning("yich6 请粘贴完整的邮箱----api 整行，不要截断链接");
+        return;
+      }
+    } else if (/@yich6\.com$/i.test(value)) {
+      // yich6 每个邮箱有独立 key，只填邮箱取不到码
+      message.warning("yich6 只填邮箱取不到码，请粘贴邮箱----api 整行");
       return;
+    } else {
+      const isFullEmail = value.includes("@");
+      const looksValid = isFullEmail
+        ? /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value)
+        : /^[A-Za-z0-9._%+-]+$/.test(value);
+
+      if (!looksValid) {
+        message.warning(isFullEmail ? "邮箱格式看起来不正确" : "邮箱前缀格式不正确");
+        return;
+      }
     }
 
     setView({ kind: "loading" });
 
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    // yich6 接口慢时服务端会自动重试，页面多等一会儿
+    const timer = window.setTimeout(() => controller.abort(), 70_000);
 
     try {
-      const response = await fetch(`/api/code?email=${encodeURIComponent(value)}`, {
+      // 走 POST，yich6 api 链接里的 key 不会出现在网址和浏览器历史里
+      const response = await fetch("/api/code", {
+        method: "POST",
         cache: "no-store",
         signal: controller.signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ input: value }),
       });
 
       let payload: CodeResponse | null = null;
@@ -146,7 +173,7 @@ export default function HomePage() {
     } finally {
       window.clearTimeout(timer);
     }
-  }, [email, message, view.kind]);
+  }, [inputValue, message, view.kind]);
 
   const loading = view.kind === "loading";
 
@@ -156,7 +183,7 @@ export default function HomePage() {
         <div className="placeholder loading">
           <Spin size="large" />
           <p>正在连接邮箱…</p>
-          <span>通常只需要几秒钟</span>
+          <span>yich6 接口较慢时可能需要十几秒，会自动重试</span>
         </div>
       );
     }
@@ -175,16 +202,28 @@ export default function HomePage() {
 
     if (view.kind === "success") {
       const { data } = view;
+      const idLabel = data.provider === "yich6" ? "uid" : "mbox_id";
+      const warningAlert = data.warning ? (
+        <Alert className="result-alert warning-alert" type="warning" showIcon message={data.warning} />
+      ) : null;
 
       if (data.status === "code" && data.code) {
         return (
           <>
+            {warningAlert}
             <div className="code-panel" key={`${data.mail?.mboxId ?? 0}-${data.code}`}>
               <div className="code-head">
                 <span className="code-badge">
                   <CheckCircleFilled /> 已获取验证码
                 </span>
-                {data.mail && <Tag className="mbox-tag">mbox_id {data.mail.mboxId}</Tag>}
+                <span className="code-tags">
+                  <Tag className="mbox-tag">{data.provider}</Tag>
+                  {data.mail && (
+                    <Tag className="mbox-tag">
+                      {idLabel} {data.mail.mboxId}
+                    </Tag>
+                  )}
+                </span>
               </div>
 
               <div className="code-value">{data.code}</div>
@@ -209,6 +248,12 @@ export default function HomePage() {
                     <span>收件人</span>
                     <p>{data.mail.recipient || data.account}</p>
                   </div>
+                  {data.mail.receivedAt && (
+                    <div className="meta-item">
+                      <span>邮件时间</span>
+                      <p>{formatTime(data.mail.receivedAt)}</p>
+                    </div>
+                  )}
                   <div className="meta-item">
                     <span>获取时间</span>
                     <p>{formatTime(data.fetchedAt)}</p>
@@ -225,20 +270,24 @@ export default function HomePage() {
       if (data.status === "pending") {
         return (
           <>
+            {warningAlert}
             <Alert
               className="result-alert"
               type="warning"
               showIcon
               icon={<ClockCircleOutlined />}
-              message="暂未收到登录验证码"
-              description="邮箱连接正常，但还没有找到登录验证码邮件，请稍等几秒后再试。"
+              message="暂未收到验证码"
+              description={`${data.account} 连接正常，但还没有找到验证码邮件，请稍等几秒后再试。`}
             />
 
             {data.mail && (
               <div className="latest-mail">
                 <span>最新邮件</span>
-                <Tag className="mbox-tag">mbox_id {data.mail.mboxId}</Tag>
+                <Tag className="mbox-tag">
+                  {idLabel} {data.mail.mboxId}
+                </Tag>
                 <span className="latest-subject">{data.mail.subject || "（无主题）"}</span>
+                {data.mail.receivedAt && <span>{formatTime(data.mail.receivedAt)}</span>}
               </div>
             )}
 
@@ -248,21 +297,28 @@ export default function HomePage() {
       }
 
       return (
-        <Alert
-          className="result-alert"
-          type="info"
-          showIcon
-          message="该邮箱暂无邮件"
-          description="请确认邮箱地址是否正确；如果刚刚注册，请先完成注册流程后再获取验证码。"
-        />
+        <>
+          {warningAlert}
+          <Alert
+            className="result-alert"
+            type="info"
+            showIcon
+            message="该邮箱暂无邮件"
+            description={
+              data.provider === "yich6"
+                ? `已连接 ${data.account}，但还没有收到发给这个邮箱的邮件；请先在 muse 里对这个邮箱发码，再回来获取。`
+                : "请确认邮箱地址是否正确；如果刚刚注册，请先完成注册流程后再获取验证码。"
+            }
+          />
+        </>
       );
     }
 
     return (
       <div className="placeholder">
         <MailOutlined />
-        <p>输入邮箱，获取最新验证码</p>
-        <span>验证码会显示在这里</span>
+        <p>yich8 输入邮箱，yich6 粘贴邮箱----api</p>
+        <span>最新验证码会显示在这里</span>
       </div>
     );
   };
@@ -281,7 +337,7 @@ export default function HomePage() {
           </div>
 
           <h1 className="title">获取muse ai验证码</h1>
-          <p className="subtitle">输入邮箱地址，自动识别多语言邮件主题中的登录验证码</p>
+          <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，自动识别最新验证码</p>
         </header>
 
         <Card className="card" bordered={false}>
@@ -291,15 +347,28 @@ export default function HomePage() {
               size="large"
               className="email-input"
               prefix={<MailOutlined className="input-icon" />}
-              placeholder="请输入邮箱地址，例如 9287iz6maol@yich8.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              placeholder="yich8 填邮箱；yich6 粘贴邮箱----api 整行"
+              value={inputValue}
+              onChange={(event) => setInputValue(event.target.value)}
+              onPaste={(event) => {
+                // 粘贴多行时只保留第一行，避免几行拼在一起
+                const text = event.clipboardData.getData("text");
+                if (text.includes("\n")) {
+                  event.preventDefault();
+                  setInputValue(
+                    text
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .find(Boolean) ?? ""
+                  );
+                }
+              }}
               onPressEnter={handleFetch}
               allowClear
-              maxLength={120}
-              autoComplete="email"
+              maxLength={800}
+              autoComplete="off"
               spellCheck={false}
-              aria-label="邮箱地址"
+              aria-label="邮箱地址或 yich6 邮箱 api"
             />
 
             <Button
@@ -314,12 +383,16 @@ export default function HomePage() {
             </Button>
           </div>
 
-          <p className="hint">支持完整邮箱或前缀（自动补全 @yich8.com），可识别中 / 英 / 越南 / 日 / 韩 / 俄 / 阿等多语言验证码</p>
+          <p className="hint">
+            yich8：填完整邮箱或前缀（自动补全 @yich8.com）。yich6：每个邮箱有独立 key，请粘贴整行
+            邮箱----https://yich6.com/api/mail?...&amp;key=...（也支持邮箱----key）。
+            可识别中 / 英 / 越南 / 日 / 韩 / 俄 / 阿等多语言验证码，主题没有码时自动读正文。
+          </p>
 
           <div className="result-area">{renderResult()}</div>
         </Card>
 
-        <p className="footer">验证码在服务端读取，仅提取邮件主题 · 不会删除邮件</p>
+        <p className="footer">验证码在服务端读取，yich6 的 key 不会拼在网址里 · 不会删除邮件</p>
       </main>
     </div>
   );

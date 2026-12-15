@@ -1,8 +1,12 @@
+export type MailProvider = "yich8" | "yich6";
+
 export type MailSummary = {
   mboxId: number;
   subject: string;
   sender: string;
   recipient: string;
+  /** 邮件到达时间（ISO 字符串），接口不提供时为 null */
+  receivedAt?: string | null;
 };
 
 export type CodeStatus = "code" | "pending" | "empty";
@@ -10,11 +14,14 @@ export type CodeStatus = "code" | "pending" | "empty";
 export type CodeSuccess = {
   ok: true;
   account: string;
+  provider: MailProvider;
   status: CodeStatus;
   code: string | null;
   mail: MailSummary | null;
   mails: MailSummary[];
   fetchedAt: string;
+  /** 例如输入邮箱与 yich6 api 链接中的邮箱不一致时，提示实际读取的是哪个邮箱 */
+  warning?: string;
 };
 
 export type CodeFailure = {
