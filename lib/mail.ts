@@ -60,9 +60,12 @@ const CODE_WORDS = [
   // 韩语
   "코드",
   "인증 코드",
+  "확인 코드",
   // 中文
   "验证码",
   "驗證碼",
+  "确认码",
+  "確認碼",
   "代码",
   "代碼",
   "动态密码",
@@ -376,6 +379,64 @@ const SECURITY_WORDS = [
 const FOLDED_SECURITY_WORDS = uniqueFolded(SECURITY_WORDS);
 const SECURITY_MATCHERS = compileMatchers(FOLDED_SECURITY_WORDS);
 
+/**
+ * 换绑邮箱的 6 位确认码短语。
+ * 形如主题「Your confirmation code for Meta Account email change」、
+ * 正文「Confirmation code: 226376」/「你的确认码是 654321」。
+ */
+const CONFIRMATION_CODE_WORDS = [
+  "confirmation code",
+  "confirm code",
+  "确认码",
+  "確認碼",
+  "確認コード",
+  "확인 코드",
+  "mã xác nhận",
+  "código de confirmación",
+  "código de confirmação",
+  "code de confirmation",
+  "bestätigungscode",
+  "codice di conferma",
+  "код подтверждения",
+  "код підтвердження",
+  "رمز التأكيد",
+  "รหัสยืนยัน",
+  "onay kodu",
+  "kode konfirmasi",
+  "पुष्टि कोड",
+];
+
+const FOLDED_CONFIRMATION_CODE_WORDS = uniqueFolded(CONFIRMATION_CODE_WORDS);
+const CONFIRMATION_CODE_MATCHERS = compileMatchers(FOLDED_CONFIRMATION_CODE_WORDS);
+
+/**
+ * 注册新账户的验证邮件也会出现 confirm 字样，但那是注册验证码，
+ * 不是换绑确认码；出现这类词时不按确认码分类（明确的邮箱变更除外）。
+ */
+const NEW_ACCOUNT_WORDS = [
+  "new meta account",
+  "new account",
+  "新账户",
+  "新帳戶",
+  "新账号",
+  "新帳號",
+  "新しいアカウント",
+  "새 계정",
+  "tài khoản mới",
+  "cuenta nueva",
+  "nouveau compte",
+  "neues konto",
+  "nuovo account",
+  "nova conta",
+  "новый аккаунт",
+  "حساب جديد",
+  "บัญชีใหม่",
+  "yeni hesap",
+  "akun baru",
+];
+
+const NEW_ACCOUNT_MATCHERS = compileMatchers(uniqueFolded(NEW_ACCOUNT_WORDS));
+
 function containsAny(text: string, matchers: readonly WordMatcher[]): boolean {
   return matchers.some((match) => match(text));
 }
@@ -461,9 +522,12 @@ function looksLikeYear(value: string): boolean {
  * - Use code 744487 to log in                -> 744487
  * - Dùng mã 691874 để đăng nhập              -> 691874
  * - 登录验证码：888888                        -> 888888
- * - Your confirmation code for Meta Account email change -> null
+ * - Your confirmation code 999999 for Meta Account email change -> 默认 null，allowConfirmation 时 999999
  */
-export function extractCodeFromSubject(subject: string): string | null {
+export function extractCodeFromSubject(
+  subject: string,
+  options: { allowConfirmation?: boolean } = {}
+): string | null {
   if (!subject) return null;
 
   const text = foldText(subject);
@@ -473,10 +537,15 @@ export function extractCodeFromSubject(subject: string): string | null {
   const hasLoginWord = containsAny(text, LOGIN_MATCHERS);
   const hasSecurityWord = containsAny(text, SECURITY_MATCHERS);
 
-  // 注册 / 换邮箱确认邮件不算登录验证码；
-  // 如果主题里明确有“登录”或“安全码”字样，则仍然按码处理
-  // （删手机号的 8 位安全码有时会出现在主题里）。
-  if (!hasLoginWord && !hasSecurityWord && containsAny(text, CONFIRMATION_MATCHERS)) {
+  // 确认类主题默认不算登录验证码（调用方判定为换绑确认码邮件时，
+  // 用 allowConfirmation 放行）；主题里明确有“登录”或“安全码”字样时
+  // 仍然按码处理（删手机号的 8 位安全码有时会出现在主题里）。
+  if (
+    !options.allowConfirmation &&
+    !hasLoginWord &&
+    !hasSecurityWord &&
+    containsAny(text, CONFIRMATION_MATCHERS)
+  ) {
     return null;
   }
 
@@ -570,7 +639,7 @@ function extractBodyCodeNearWords(
  * - 主题「为你的新 Meta 账户验证邮箱」，正文「请输入以下验证码… 验证码 851966 …」
  * - 正文「Use code 744487 to log in」/「認証コードは 123456 です」
  *
- * 明确的换邮箱邮件不取，避免把换绑确认码当成登录码。
+ * 换邮箱邮件由 extractConfirmationCodeFromBody 按确认码单独提取，不在这里取。
  * 8 位安全码由 extractSecurityCodeFromBody 单独提取，不会被截成 6 位。
  */
 export function extractCodeFromBody(content: string, subject = ""): string | null {
@@ -611,6 +680,30 @@ export function extractSecurityCodeFromBody(content: string, subject = ""): stri
     : FOLDED_SECURITY_WORDS;
 
   return extractBodyCodeNearWords(text, 8, words, words);
+}
+
+/**
+ * 从邮件正文提取换绑邮箱的 6 位确认码。
+ *
+ * 形如「Your confirmation code is 333333」/「Confirmation code: 226376」/
+ * 「你的确认码是 654321」，yich8 在邮件内容里，yich6 在 bodyPreview 里。
+ * 主题或正文已明确是邮箱变更时，正文里紧挨着普通“code / 验证码”的
+ * 6 位数字也接受。
+ */
+export function extractConfirmationCodeFromBody(content: string, subject = ""): string | null {
+  if (!content) return null;
+
+  const text = foldText(stripHtml(content));
+  if (!text) return null;
+
+  const emailChange =
+    containsAny(foldText(subject), EMAIL_CHANGE_MATCHERS) ||
+    containsAny(text, EMAIL_CHANGE_MATCHERS);
+  const words = emailChange
+    ? [...FOLDED_CONFIRMATION_CODE_WORDS, ...FOLDED_CODE_WORDS]
+    : FOLDED_CONFIRMATION_CODE_WORDS;
+
+  return extractBodyCodeNearWords(text, 6, words, words);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -804,25 +897,64 @@ export function detectMailError(raw: string): string | null {
 }
 
 /**
- * 从单封邮件提取码：主题优先，其次正文 8 位安全码，再正文 6 位验证码。
- * 主题里的 8 位数字按删手机号安全码处理，其余按验证码处理。
+ * 从单封邮件提取码并分类，优先级：
+ * 1. 删手机号 8 位安全码（主题 8 位，或正文 security code 短语）
+ * 2. 换绑邮箱 6 位确认码（邮箱变更语境，或 confirmation code 短语；
+ *    注册新账户的验证邮件不算确认码）
+ * 3. 6 位登录/注册验证码（主题优先，其次正文）
  */
 function extractCodeFromMail(
   item: MailItem
 ): { code: string; codeType: CodeType } | null {
-  const subjectCode = extractCodeFromSubject(item.subject);
-  if (subjectCode) {
-    return {
-      code: subjectCode,
-      codeType: subjectCode.length === 8 ? "security" : "verification",
-    };
-  }
+  const subjectText = foldText(item.subject);
+  const bodyText = foldText(stripHtml(item.content));
+  const hasLoginWord = containsAny(subjectText, LOGIN_MATCHERS);
+  const emailChange =
+    containsAny(subjectText, EMAIL_CHANGE_MATCHERS) ||
+    containsAny(bodyText, EMAIL_CHANGE_MATCHERS);
+  const newAccount =
+    containsAny(subjectText, NEW_ACCOUNT_MATCHERS) ||
+    containsAny(bodyText, NEW_ACCOUNT_MATCHERS);
+  const confirmationPhrase =
+    containsAny(subjectText, CONFIRMATION_CODE_MATCHERS) ||
+    containsAny(bodyText, CONFIRMATION_CODE_MATCHERS);
 
+  const subjectCode = extractCodeFromSubject(item.subject, {
+    allowConfirmation: true,
+  });
+
+  // 1. 安全码
+  if (subjectCode && subjectCode.length === 8) {
+    return { code: subjectCode, codeType: "security" };
+  }
   const securityCode = extractSecurityCodeFromBody(item.content, item.subject);
   if (securityCode) {
     return { code: securityCode, codeType: "security" };
   }
 
+  // 2. 换绑确认码
+  const isConfirmationMail =
+    emailChange ||
+    (!hasLoginWord &&
+      !newAccount &&
+      (confirmationPhrase ||
+        (subjectCode !== null && containsAny(subjectText, CONFIRMATION_MATCHERS))));
+  if (isConfirmationMail) {
+    const code =
+      subjectCode ??
+      extractConfirmationCodeFromBody(item.content, item.subject);
+    if (code) {
+      return { code, codeType: "confirmation" };
+    }
+    // 确认码邮件里没提取到码时不退回验证码，避免把别的数字误报
+    return null;
+  }
+
+  // 3. 登录/注册验证码
+  const loginSubjectCode = extractCodeFromSubject(item.subject);
+  if (loginSubjectCode) {
+    return { code: loginSubjectCode, codeType: "verification" };
+  }
   const bodyCode = extractCodeFromBody(item.content, item.subject);
   if (bodyCode) {
     return { code: bodyCode, codeType: "verification" };
@@ -833,7 +965,7 @@ function extractCodeFromMail(
 
 /**
  * 按到达时间（yich6 的 receivedAt）或 mbox_id / uid 从新到旧排序，
- * 取最新一封带码的邮件——6 位验证码和删手机号的 8 位安全码都算，
+ * 取最新一封带码的邮件——6 位验证码、换绑确认码和删手机号的 8 位安全码都算，
  * 哪封最新就显示哪封的码，并标明类型，避免拿旧的登录码去填删手机、
  * 或拿旧的安全码去填登录。
  */
