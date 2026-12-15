@@ -2,7 +2,7 @@
 
 基于 **Next.js 14（App Router）+ Ant Design 5** 的验证码获取页面，可直接部署到 **Vercel**。
 
-yich8 输入邮箱、yich6 粘贴 `邮箱----api` 整行 → 点击「获取验证码」→ 服务端读取邮箱 → 从邮件主题（没有码时读正文）中提取最新 6 位验证码、换绑邮箱 6 位确认码或删手机号的 8 位安全码并展示（标明类型），自动适配多语言邮件。
+yich8 输入邮箱、yich6 粘贴 `邮箱----api` 整行 → 点击「获取验证码」→ 服务端读取邮箱 → 从邮件主题（没有码时读正文）中提取最新 6 位验证码、换绑邮箱 6 位确认码、删手机号 8 位安全码或忘记密码 8 位重置码并展示（标明类型），自动适配多语言邮件。
 
 ## 功能
 
@@ -85,7 +85,7 @@ vercel --prod
 2. 提取主题中独立的 4-8 位数字。大多数验证码邮件主题里只有一个数字，此时直接作为验证码，不依赖具体语言（没有验证码 / 登录关键词时，会排除 1900-2099 的年份，避免把日期当成验证码）；
 3. 主题里有多个数字时，用多语言关键词（验证码 / 登录）计算距离并打分，优先选择离关键词更近、且为 6 位的数字；
 4. 注册 / 换邮箱确认类主题（如 `Your confirmation code for Meta Account email change`，且不含登录字样）不会当作登录验证码；
-5. 主题里没有码时，再从正文提取：紧挨着「安全码 / security code」关键词的 8 位数字是删手机号的安全码（如 `Your security code is: 78035364`，yich8 在邮件内容里、yich6 在 `bodyPreview` 里），邮箱变更语境或紧挨着「确认码 / confirmation code」关键词的 6 位数字是换绑确认码（如主题 `Your confirmation code for Meta Account email change`、正文 `Confirmation code: 226376`；注册新账户的验证邮件仍按验证码），紧挨着「验证码 / 登录」关键词的 6 位数字是验证码。按邮件新旧取最新一封带码的邮件，响应带 `codeType`（`verification` / `confirmation` / `security`），页面分别显示「已获取验证码」/「已获取6位确认码（换绑邮箱）」/「已获取8位安全码（删手机号）」；
+5. 主题里没有码时，再从正文提取：紧挨着「安全码 / security code」关键词的 8 位数字是删手机号的安全码（如 `Your security code is: 78035364`，yich8 在邮件内容里、yich6 在 `bodyPreview` 里），重置/忘记密码语境下紧挨着「确认码 / confirmation code」关键词的 8 位数字是忘记密码重置码（如主题 `Tu solicitud de restablecimiento de contraseña`、正文 `Código de confirmación 89351258`，yich8 的 HTML 正文会先去标签），邮箱变更语境或紧挨着「确认码 / confirmation code」关键词的 6 位数字是换绑确认码（如主题 `Your confirmation code for Meta Account email change`、正文 `Confirmation code: 226376`；注册新账户的验证邮件仍按验证码），紧挨着「验证码 / 登录」关键词的 6 位数字是验证码。按邮件新旧取最新一封带码的邮件，响应带 `codeType`（`verification` / `confirmation` / `security` / `password_reset`），页面分别显示「已获取验证码」/「已获取6位确认码（换绑邮箱）」/「已获取8位安全码（删手机号）」/「已获取8位重置码（忘记密码）」；
 6. 没有匹配到验证码时，页面提示「暂未收到验证码」，并显示最新一封邮件的主题，方便判断状态。
 
 常见语言示例：

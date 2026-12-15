@@ -437,6 +437,60 @@ const NEW_ACCOUNT_WORDS = [
 
 const NEW_ACCOUNT_MATCHERS = compileMatchers(uniqueFolded(NEW_ACCOUNT_WORDS));
 
+/**
+ * 忘记密码 / 重置密码邮件语境，码是 8 位（正文里常写作 confirmation code）。
+ * 例如主题「Tu solicitud de restablecimiento de contraseña」，
+ * 正文「Código de confirmación 89351258」。
+ */
+const PASSWORD_RESET_WORDS = [
+  "password reset",
+  "reset your password",
+  "reset password",
+  "forgot password",
+  "forgot your password",
+  "restablecimiento de contraseña",
+  "restablecer la contraseña",
+  "restablecer tu contraseña",
+  "重置密码",
+  "重设密码",
+  "忘记密码",
+  "忘記密碼",
+  "密碼重設",
+  "重設密碼",
+  "パスワードリセット",
+  "パスワードの再設定",
+  "パスワードを忘れた",
+  "비밀번호 재설정",
+  "비밀번호를 잊",
+  "đặt lại mật khẩu",
+  "quên mật khẩu",
+  "réinitialisation du mot de passe",
+  "réinitialiser votre mot de passe",
+  "mot de passe oublié",
+  "passwort zurücksetzen",
+  "passwort vergessen",
+  "reimpostazione della password",
+  "reimposta la password",
+  "password dimenticata",
+  "redefinição de senha",
+  "redefinir sua senha",
+  "esqueci minha senha",
+  "сброс пароля",
+  "сбросить пароль",
+  "забыли пароль",
+  "إعادة تعيين كلمة المرور",
+  "نسيت كلمة المرور",
+  "รีเซ็ตรหัสผ่าน",
+  "ลืมรหัสผ่าน",
+  "şifre sıfırlama",
+  "şifremi unuttum",
+  "reset kata sandi",
+  "lupa kata sandi",
+  "पासवर्ड रीसेट",
+];
+
+const PASSWORD_RESET_MATCHERS = compileMatchers(uniqueFolded(PASSWORD_RESET_WORDS));
+
 function containsAny(text: string, matchers: readonly WordMatcher[]): boolean {
   return matchers.some((match) => match(text));
 }
@@ -706,6 +760,33 @@ export function extractConfirmationCodeFromBody(content: string, subject = ""): 
   return extractBodyCodeNearWords(text, 6, words, words);
 }
 
+/**
+ * 从邮件正文提取忘记密码的重置码（8 位，个别流程可能是 6 位）。
+ *
+ * 形如主题「Tu solicitud de restablecimiento de contraseña」、
+ * 正文 HTML 里「Código de confirmación 89351258」，或英文
+ * 「Password reset code: 12345678」、中文「重置密码确认码：…」。
+ * 只有主题或正文明确是重置/忘记密码语境时才取，避免和换绑确认码混淆；
+ * yich8 读 HTML 邮件内容（先去标签），yich6 读 bodyPreview。
+ */
+export function extractPasswordResetCodeFromBody(content: string, subject = ""): string | null {
+  if (!content) return null;
+
+  const text = foldText(stripHtml(content));
+  if (!text) return null;
+
+  const isResetMail =
+    containsAny(foldText(subject), PASSWORD_RESET_MATCHERS) ||
+    containsAny(text, PASSWORD_RESET_MATCHERS);
+  if (!isResetMail) return null;
+
+  const words = [...FOLDED_CONFIRMATION_CODE_WORDS, ...FOLDED_CODE_WORDS];
+  return (
+    extractBodyCodeNearWords(text, 8, words, words) ??
+    extractBodyCodeNearWords(text, 6, words, words)
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* 邮件响应解析                                                                */
 /* -------------------------------------------------------------------------- */
@@ -898,10 +979,11 @@ export function detectMailError(raw: string): string | null {
 
 /**
  * 从单封邮件提取码并分类，优先级：
- * 1. 删手机号 8 位安全码（主题 8 位，或正文 security code 短语）
- * 2. 换绑邮箱 6 位确认码（邮箱变更语境，或 confirmation code 短语；
+ * 1. 忘记密码 8 位重置码（重置/忘记密码语境，正文常写作 confirmation code）
+ * 2. 删手机号 8 位安全码（主题 8 位，或正文 security code 短语）
+ * 3. 换绑邮箱 6 位确认码（邮箱变更语境，或 confirmation code 短语；
  *    注册新账户的验证邮件不算确认码）
- * 3. 6 位登录/注册验证码（主题优先，其次正文）
+ * 4. 6 位登录/注册验证码（主题优先，其次正文）
  */
 function extractCodeFromMail(
   item: MailItem
@@ -923,7 +1005,21 @@ function extractCodeFromMail(
     allowConfirmation: true,
   });
 
-  // 1. 安全码
+  // 1. 忘记密码重置码（正文常写作 confirmation code，必须先于确认码判定）
+  const isPasswordResetMail =
+    containsAny(subjectText, PASSWORD_RESET_MATCHERS) ||
+    containsAny(bodyText, PASSWORD_RESET_MATCHERS);
+  if (isPasswordResetMail) {
+    const code =
+      subjectCode ??
+      extractPasswordResetCodeFromBody(item.content, item.subject);
+    if (code) {
+      return { code, codeType: "password_reset" };
+    }
+    return null;
+  }
+
+  // 2. 安全码
   if (subjectCode && subjectCode.length === 8) {
     return { code: subjectCode, codeType: "security" };
   }
@@ -932,7 +1028,7 @@ function extractCodeFromMail(
     return { code: securityCode, codeType: "security" };
   }
 
-  // 2. 换绑确认码
+  // 3. 换绑确认码
   const isConfirmationMail =
     emailChange ||
     (!hasLoginWord &&
@@ -950,7 +1046,7 @@ function extractCodeFromMail(
     return null;
   }
 
-  // 3. 登录/注册验证码
+  // 4. 登录/注册验证码
   const loginSubjectCode = extractCodeFromSubject(item.subject);
   if (loginSubjectCode) {
     return { code: loginSubjectCode, codeType: "verification" };
@@ -965,7 +1061,7 @@ function extractCodeFromMail(
 
 /**
  * 按到达时间（yich6 的 receivedAt）或 mbox_id / uid 从新到旧排序，
- * 取最新一封带码的邮件——6 位验证码、换绑确认码和删手机号的 8 位安全码都算，
+ * 取最新一封带码的邮件——验证码、换绑确认码、删手机号安全码和忘记密码重置码都算，
  * 哪封最新就显示哪封的码，并标明类型，避免拿旧的登录码去填删手机、
  * 或拿旧的安全码去填登录。
  */

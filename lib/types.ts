@@ -14,9 +14,10 @@ export type CodeStatus = "code" | "pending" | "empty";
 /**
  * verification = 6 位登录/注册验证码；
  * confirmation = 换绑邮箱的 6 位确认码；
- * security = 删手机号的 8 位安全码
+ * security = 删手机号的 8 位安全码；
+ * password_reset = 忘记密码的 8 位重置码
  */
-export type CodeType = "verification" | "confirmation" | "security";
+export type CodeType = "verification" | "confirmation" | "security" | "password_reset";
 
 export type CodeSuccess = {
   ok: true;
