@@ -33,9 +33,9 @@ export default function RootLayout({
         <style
           dangerouslySetInnerHTML={{
             __html: `
-              html{background:#f7f6ff}
-              body{margin:0;background:#f7f6ff;color:#1c2033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
-              .page{min-height:100vh;padding:28px 18px 40px;box-sizing:border-box}
+              html{background:#f7f6ff;overflow-x:hidden;overflow-x:clip}
+              body{margin:0;overflow-x:hidden;overflow-x:clip;max-width:100%;background:#f7f6ff;color:#1c2033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+              .page{min-height:100vh;padding:28px 18px 40px;box-sizing:border-box;overflow-x:clip}
               .shell{max-width:760px;margin:0 auto}
               .hero{text-align:center;padding:8px 0 22px}
               .title{margin:14px 0 0;font-size:32px;line-height:1.2}
@@ -54,6 +54,7 @@ export default function RootLayout({
                 .fetch-btn{width:100%}
                 .tutorial-btn{flex:1 1 0;min-width:0;justify-content:center;min-height:48px;padding:8px 6px;font-size:14px;gap:5px}
                 .tutorial-btn-duration{display:none}
+                .email-input input{font-size:16px}
               }
             `,
           }}
