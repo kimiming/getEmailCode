@@ -584,13 +584,6 @@ body::before {
   word-break: break-all;
 }
 
-.footer {
-  margin: 18px 0 0;
-  text-align: center;
-  font-size: 12.5px;
-  color: #9aa0b5;
-}
-
 @media (max-width: 600px) {
   .page {
     align-items: flex-start;

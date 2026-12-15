@@ -441,7 +441,6 @@ export default function HomePage() {
           <div className="result-area">{renderResult()}</div>
         </div>
 
-        <p className="footer">验证码在服务端读取，yich6 的 key 不会拼在网址里 · 不会删除邮件</p>
       </main>
 
       <Modal
