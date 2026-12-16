@@ -55,9 +55,15 @@ const CODE_WORDS = [
   "код",
   "код подтверждения",
   "код підтвердження",
-  // 阿拉伯语
+  // 阿拉伯语 / 乌尔都语 / 波斯语 / 孟加拉语
   "رمز",
   "رمز التحقق",
+  "توثیقی کوڈ",
+  "کوڈ",
+  "کد تأیید",
+  "کد",
+  "যাচাইকরণ কোড",
+  "কোড",
   // 日语
   "コード",
   "認証コード",
@@ -134,9 +140,10 @@ const LOGIN_WORDS = [
   "вход",
   "входа",
   "увійти",
-  // 阿拉伯语
+  // 阿拉伯语 / 乌尔都语
   "تسجيل الدخول",
   "دخول",
+  "لاگ ان",
   // 日语
   "ログイン",
   "サインイン",
@@ -206,6 +213,8 @@ const CONFIRMATION_WORDS = [
   "изменение почты",
   "تأكيد",
   "تغيير البريد",
+  "تصدیق",
+  "ای میل تبدیل",
   "確認",
   "メールアドレス変更",
   "확인",
@@ -342,6 +351,8 @@ const EMAIL_CHANGE_WORDS = [
   "เปลี่ยนอีเมล",
   "e-posta değiştir",
   "ubah email",
+  "ای میل تبدیل کریں",
+  "ای میل کی تبدیلی",
 ];
 
 const EMAIL_CHANGE_MATCHERS = compileMatchers(uniqueFolded(EMAIL_CHANGE_WORDS));
@@ -365,6 +376,9 @@ const SECURITY_WORDS = [
   "код безопасности",
   "код безпеки",
   "رمز الأمان",
+  "حفاظتی کوڈ",
+  "کد امنیتی",
+  "নিরাপত্তা কোড",
   "รหัสความปลอดภัย",
   "güvenlik kodu",
   "kode keamanan",
@@ -405,6 +419,8 @@ const CONFIRMATION_CODE_WORDS = [
   "код подтверждения",
   "код підтвердження",
   "رمز التأكيد",
+  "تصدیقی کوڈ",
+  "کد تأیید",
   "รหัสยืนยัน",
   "onay kodu",
   "kode konfirmasi",
@@ -435,6 +451,7 @@ const NEW_ACCOUNT_WORDS = [
   "nova conta",
   "новый аккаунт",
   "حساب جديد",
+  "نیا اکاؤنٹ",
   "บัญชีใหม่",
   "yeni hesap",
   "akun baru",
@@ -485,6 +502,8 @@ const PASSWORD_RESET_WORDS = [
   "забыли пароль",
   "إعادة تعيين كلمة المرور",
   "نسيت كلمة المرور",
+  "پاس ورڈ ری سیٹ",
+  "پاس ورڈ بھول",
   "รีเซ็ตรหัสผ่าน",
   "ลืมรหัสผ่าน",
   "şifre sıfırlama",
@@ -1026,6 +1045,22 @@ export function detectMailError(raw: string): string | null {
  *    注册新账户的验证邮件不算确认码）
  * 4. 6 位登录/注册验证码（主题优先，其次正文）
  */
+/**
+ * 兜底：关键词都没命中时（小语种邮件），取主题+正文里孤立的数字组。
+ * 排除邮箱、日期、邮编后只剩唯一一组才认，避免把订单号等误报成码。
+ */
+function fallbackLoneCode(item: MailItem, length: number): string | null {
+  const text = foldText(`${item.subject} ${stripHtml(item.content)}`)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, " ")
+    .replace(/\d{4}[-/]\d{1,2}[-/]\d{1,2}/g, " ")
+    .replace(/\d{1,2}[-/]\d{1,2}[-/]\d{2,4}/g, " ")
+    .replace(/\bca\s+\d{5}\b/g, " ");
+  const found = new Set<string>();
+  const re = new RegExp(`(?<![0-9])([0-9]{${length}})(?![0-9])`, "g");
+  for (const match of text.matchAll(re)) found.add(match[1]);
+  return found.size === 1 ? [...found][0] : null;
+}
+
 function extractCodeFromMail(
   item: MailItem
 ): { code: string; codeType: CodeType } | null {
@@ -1057,7 +1092,8 @@ function extractCodeFromMail(
     if (code) {
       return { code, codeType: "password_reset" };
     }
-    return null;
+    const fallback = fallbackLoneCode(item, 8) ?? fallbackLoneCode(item, 6);
+    return fallback ? { code: fallback, codeType: "password_reset" } : null;
   }
 
   // 2. 安全码
@@ -1083,8 +1119,9 @@ function extractCodeFromMail(
     if (code) {
       return { code, codeType: "confirmation" };
     }
-    // 确认码邮件里没提取到码时不退回验证码，避免把别的数字误报
-    return null;
+    // 确认码邮件里没提取到码时用孤立数字兜底，仍按确认码分类
+    const fallback = fallbackLoneCode(item, 6);
+    return fallback ? { code: fallback, codeType: "confirmation" } : null;
   }
 
   // 4. 登录/注册验证码
@@ -1095,6 +1132,16 @@ function extractCodeFromMail(
   const bodyCode = extractCodeFromBody(item.content, item.subject);
   if (bodyCode) {
     return { code: bodyCode, codeType: "verification" };
+  }
+
+  // 5. 小语种兜底：孤立的 6 位按验证码、8 位按安全码
+  const fallback6 = fallbackLoneCode(item, 6);
+  if (fallback6) {
+    return { code: fallback6, codeType: "verification" };
+  }
+  const fallback8 = fallbackLoneCode(item, 8);
+  if (fallback8) {
+    return { code: fallback8, codeType: "security" };
   }
 
   return null;
