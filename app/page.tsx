@@ -120,20 +120,20 @@ export default function HomePage() {
       return;
     }
 
-    // yich6：整行 邮箱----api / 邮箱----key，或只粘贴 api 链接
-    const isYich6Line = /-{4,}/.test(value) || /^https?:\/\//i.test(value);
-    if (isYich6Line) {
-      const looksLikeYich6 =
+    // 整行 邮箱----api / 邮箱----key，或只粘贴 api 链接
+    const isApiLine = /-{4,}/.test(value) || /^https?:\/\//i.test(value);
+    if (isApiLine) {
+      const looksLikeApiLine =
         /yich6\.com\/api\/mail/i.test(value) ||
         /^[A-Za-z0-9._%+-]+@yich6\.com-{4,}[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/i.test(value) ||
         /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}-{4,}\S+$/.test(value);
-      if (!looksLikeYich6) {
-        message.warning("yich6 请粘贴完整的邮箱----api 整行，不要截断链接");
+      if (!looksLikeApiLine) {
+        message.warning("请粘贴完整的邮箱----api 整行，不要截断链接");
         return;
       }
-    } else if (/@yich6\.com$/i.test(value)) {
-      // yich6 每个邮箱有独立 key，只填邮箱取不到码
-      message.warning("yich6 只填邮箱取不到码，请粘贴邮箱----api 整行");
+    } else if (/@yich[567]\.com$/i.test(value)) {
+      // yich5/yich6/yich7 每个邮箱有独立凭证，只填邮箱取不到码
+      message.warning("只填邮箱取不到码，请粘贴邮箱----api 整行");
       return;
     } else {
       const isFullEmail = value.includes("@");
@@ -200,7 +200,7 @@ export default function HomePage() {
         <div className="placeholder loading">
           <Spin size="large" />
           <p>正在连接邮箱…</p>
-          <span>yich6 接口较慢时可能需要十几秒，会自动重试</span>
+          <span>接口较慢时可能需要十几秒，会自动重试</span>
         </div>
       );
     }
@@ -242,7 +242,7 @@ export default function HomePage() {
                 </span>
                 <span className="code-tags">
                   <Tag className="mbox-tag">{data.provider}</Tag>
-                  {data.mail && (
+                  {data.mail && data.mail.mboxId > 0 && (
                     <Tag className="mbox-tag">
                       {idLabel} {data.mail.mboxId}
                     </Tag>
@@ -318,7 +318,7 @@ export default function HomePage() {
     return (
       <div className="placeholder">
         <MailOutlined />
-        <p>yich8 输入邮箱，yich6 粘贴邮箱----api</p>
+        <p>粘贴「邮箱----api」整行即可取码</p>
         <span>最新验证码会显示在这里</span>
       </div>
     );
@@ -338,7 +338,7 @@ export default function HomePage() {
           </div>
 
           <h1 className="title">获取muse ai验证码</h1>
-          <p className="subtitle">yich8 输入邮箱，yich6 粘贴邮箱----api，一键获取最新验证码</p>
+          <p className="subtitle">粘贴「邮箱----api」整行，一键获取最新验证码</p>
 
           <div className="tutorial-row">
             <button
@@ -373,7 +373,7 @@ export default function HomePage() {
                 type="text"
                 inputMode="email"
                 enterKeyHint="search"
-                placeholder="yich8 填邮箱；yich6 粘贴邮箱----api 整行"
+                placeholder="粘贴邮箱----api 整行（yich5/yich6/yich7/yich8）"
                 value={inputValue}
                 onChange={(event) => setInputValue(event.target.value)}
                 onPaste={(event) => {
@@ -435,7 +435,7 @@ export default function HomePage() {
           </div>
 
           <p className="hint">
-            yich8 填邮箱或前缀；yich6 粘贴「邮箱----api」整行。只显示 5 分钟内的最新验证码，旧码不会显示。
+            支持 yich5 / yich6 / yich7 / yich8，粘贴「邮箱----api」整行；yich8 老号填邮箱也可以。只显示 5 分钟内的最新验证码，旧码不会显示。
           </p>
 
           <div className="result-area">{renderResult()}</div>

@@ -1,4 +1,4 @@
-export type MailProvider = "yich8" | "yich6";
+export type MailProvider = "yich5" | "yich6" | "yich7" | "yich8";
 
 export type MailSummary = {
   mboxId: number;

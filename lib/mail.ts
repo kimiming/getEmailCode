@@ -865,7 +865,22 @@ function normalizeJsonItem(record: JsonRecord): MailItem {
       ? `${fromName} <${from}>`
       : from || fromName;
 
-  const receivedAt = pick("receivedAt", "date", "time", "createdAt", "收件时间");
+  let receivedAt = pick(
+    "receivedAt",
+    "received_at",
+    "date",
+    "time",
+    "createdAt",
+    "created_at",
+    "收件时间"
+  );
+  if (!receivedAt) {
+    // 个别接口给秒/毫秒时间戳
+    const ts = record.timestamp ?? record.ts;
+    if (typeof ts === "number" && ts > 0) {
+      receivedAt = new Date(ts < 1e12 ? ts * 1000 : ts).toISOString();
+    }
+  }
 
   return {
     // yich8 是 mbox_id，yich6 是 uid / id
@@ -875,6 +890,7 @@ function normalizeJsonItem(record: JsonRecord): MailItem {
     recipient: pick("recipient", "to", "recipients", "收件人"),
     // yich6 的码在 bodyPreview / bodyText 里，优先取纯文本正文
     content: pick(
+      "body_text",
       "bodyText",
       "bodyPreview",
       "text",
@@ -883,6 +899,7 @@ function normalizeJsonItem(record: JsonRecord): MailItem {
       "preview",
       "snippet",
       "html",
+      "body_html",
       "bodyHtml",
       "内容"
     ),
@@ -907,12 +924,14 @@ function collectJsonItems(value: unknown, depth = 0): MailItem[] {
 
   if (
     typeof record.mbox_id !== "undefined" ||
-    (typeof record.subject === "string" && !Array.isArray(record.emails))
+    (typeof record.subject === "string" &&
+      !Array.isArray(record.emails) &&
+      !Array.isArray(record.messages))
   ) {
     return [normalizeJsonItem(record)];
   }
 
-  for (const key of ["data", "list", "mails", "emails", "items", "result", "rows"]) {
+  for (const key of ["data", "list", "mails", "emails", "messages", "items", "result", "rows"]) {
     const child = record[key];
     if (child == null) continue;
 
@@ -930,7 +949,7 @@ function collectJsonItems(value: unknown, depth = 0): MailItem[] {
   return [];
 }
 
-/** 兼容纯文本与 JSON 两种响应格式 */
+/** 兼容纯文本、JSON 与 HTML 邮件页（yich5）三种响应格式 */
 export function parseMailPayload(raw: string): MailItem[] {
   const text = raw.replace(/^\uFEFF/, "").trim();
   if (!text) return [];
@@ -942,6 +961,23 @@ export function parseMailPayload(raw: string): MailItem[] {
     } catch {
       // 不是合法 JSON，继续按纯文本解析
     }
+  }
+
+  // yich5 接口返回 HTML 邮件页：空邮箱显示「暂无邮件」，
+  // 有邮件时最新一封渲染在页面里，整页正文当作一封邮件解析
+  if (/^<!doctype html|^<html[\s>]/i.test(text)) {
+    if (text.includes("暂无邮件")) return [];
+    const title = /<title[^>]*>([^<]*)<\/title>/i.exec(text)?.[1]?.trim() ?? "";
+    return [
+      {
+        mboxId: 0,
+        subject: title && !/mail|邮箱|邮件/i.test(title) ? title : "",
+        sender: "",
+        recipient: "",
+        content: text,
+        receivedAt: null,
+      },
+    ];
   }
 
   return parseMailText(text);

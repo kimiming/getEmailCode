@@ -1,16 +1,15 @@
 import type { MailProvider } from "./types";
 
 /**
- * 输入解析：同一个输入框兼容两种邮箱。
+ * 输入解析：同一个输入框兼容 yich5 / yich6 / yich7 / yich8。
  *
- * - yich8：密码固定，只填完整邮箱或前缀即可（自动补 @yich8.com）。
- *   也兼容粘贴整行 `邮箱----密码`，密码部分忽略，仍用服务端固定密码。
- * - yich6：每个邮箱有独立 key，必须粘贴整行 `邮箱----api链接`，
- *   例如 `abc@yich6.com----https://yich6.com/api/mail?domain=yich6.com&mail=abc%40yich6.com&top=1&full=1&key=xxxx`。
- *   也兼容 `邮箱----key`（服务端自动拼 api 链接）和只粘贴 api 链接本身。
+ * - yich8 老号：密码固定，只填完整邮箱或前缀即可（自动补 @yich8.com）。
+ * - yich8 新号（随机密码加盐）/ yich6 / yich7 / yich5：每个邮箱有独立
+ *   凭证，必须粘贴整行 `邮箱----api链接`；也兼容只粘贴 api 链接本身，
+ *   以及 `邮箱----key/token/密码`（服务端自动拼 api 链接）。
  *
- * 安全：yich6 的 api 链接不原样请求。只提取 mail / key 两个参数，
- * 校验域名和路径后由服务端重拼链接，避免把任意网址当作服务端请求目标（SSRF）。
+ * 安全：api 链接不原样请求。只认白名单主机+路径，提取必要参数后
+ * 由服务端重拼链接，避免把任意网址当作服务端请求目标（SSRF）。
  */
 
 export type ParsedInput =
@@ -19,7 +18,7 @@ export type ParsedInput =
       provider: MailProvider;
       /** 实际读取的邮箱 */
       account: string;
-      /** yich6 时为服务端重拼好的上游链接；yich8 时为 null（由接口层按环境变量拼） */
+      /** 服务端重拼好的上游链接；yich8 老号填邮箱时为 null（由接口层按环境变量拼固定密码） */
       upstreamUrl: URL | null;
       warning?: string;
     }
@@ -102,6 +101,113 @@ function parseYich6Url(rawUrl: string, expectedEmail: string | null): ParsedInpu
   };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const YICH7_TOKEN_RE = /^otp_[A-Za-z0-9_-]{8,128}$/;
+
+export const API_FORMAT_HINT =
+  "请粘贴整行：邮箱----api（yich5/yich6/yich7 和新版 yich8 都要带 api，只填邮箱取不到码）";
+
+/** yich7：code.yich7.com 或 IP 形式 /otp/c?t=otp_xxx，统一取 format=full（四种码都在正文里） */
+function parseYich7Url(url: URL, expectedEmail: string | null): ParsedInput {
+  const token = (url.searchParams.get("t") ?? "").trim();
+  if (!YICH7_TOKEN_RE.test(token)) {
+    return { ok: false, error: "yich7 api 链接里缺少有效的 token，请粘贴完整的邮箱----api 整行" };
+  }
+  const upstream = new URL(`${url.protocol}//${url.host}/otp/c`);
+  upstream.searchParams.set("t", token);
+  upstream.searchParams.set("format", "full");
+  return {
+    ok: true,
+    provider: "yich7",
+    account: expectedEmail ?? "yich7 邮箱",
+    upstreamUrl: upstream,
+  };
+}
+
+/** yich5：http://141.11.92.91:8080/api/mail/<uuid>，返回 HTML 邮件页 */
+function parseYich5Url(url: URL, expectedEmail: string | null): ParsedInput {
+  const uuid = url.pathname.split("/").filter(Boolean).pop() ?? "";
+  if (!UUID_RE.test(uuid)) {
+    return { ok: false, error: "yich5 api 链接格式不正确，请粘贴完整的邮箱----api 整行" };
+  }
+  const upstream = new URL(`http://${url.host}/api/mail/${uuid}`);
+  return {
+    ok: true,
+    provider: "yich5",
+    account: expectedEmail ?? "yich5 邮箱",
+    upstreamUrl: upstream,
+  };
+}
+
+/** 新版 yich8：mail.yich8.com imap_read 链接，带该号随机密码 */
+function parseYich8Url(url: URL, expectedEmail: string | null): ParsedInput {
+  const username = (url.searchParams.get("username") ?? "").trim();
+  const password = url.searchParams.get("password") ?? "";
+  if (!isEmail(username) || domainOf(username) !== "yich8.com" || !password) {
+    return {
+      ok: false,
+      error: "yich8 api 链接里缺少有效的 username/password，请粘贴完整的邮箱----api 整行",
+    };
+  }
+  const warning =
+    expectedEmail && expectedEmail.toLowerCase() !== username.toLowerCase()
+      ? `输入邮箱 ${expectedEmail} 与 api 链接中的邮箱不一致，已按 api 链接读取 ${username}，请确认没有粘错行`
+      : undefined;
+  return {
+    ok: true,
+    provider: "yich8",
+    account: username,
+    upstreamUrl: buildYich8ApiUrl(username, password, url.searchParams.get("imap_key") ?? undefined),
+    warning,
+  };
+}
+
+export function buildYich8ApiUrl(email: string, password: string, imapKey?: string): URL {
+  const url = new URL("http://mail.yich8.com/api/controller.php");
+  url.searchParams.set("imap_key", imapKey?.trim() || "imap_hehe6688hdhd985");
+  url.searchParams.set("fun", "imap_read");
+  url.searchParams.set("imap_ip", "127.0.0.1");
+  url.searchParams.set("port", "143");
+  url.searchParams.set("delete", "0");
+  url.searchParams.set("username", email);
+  url.searchParams.set("password", password);
+  return url;
+}
+
+/** 按主机+路径分发 api 链接，只认白名单 */
+function parseApiUrl(rawUrl: string, expectedEmail: string | null): ParsedInput {
+  let url: URL;
+  try {
+    url = new URL(rawUrl.replace(/\s+/g, ""));
+  } catch {
+    return { ok: false, error: `api 链接格式不正确，${API_FORMAT_HINT}` };
+  }
+  if (url.username || url.password) {
+    return { ok: false, error: `api 链接格式不正确，${API_FORMAT_HINT}` };
+  }
+  const host = url.hostname.toLowerCase();
+
+  if ((host === "yich6.com" || host === "www.yich6.com") && /^\/api\/mail\/?$/.test(url.pathname)) {
+    return parseYich6Url(rawUrl, expectedEmail);
+  }
+  if (
+    (host === "code.yich7.com" || (host === "1.15.51.218" && url.port === "9443")) &&
+    /^\/otp\/c\/?$/.test(url.pathname)
+  ) {
+    return parseYich7Url(url, expectedEmail);
+  }
+  if (host === "141.11.92.91" && url.port === "8080" && /^\/api\/mail\//.test(url.pathname)) {
+    return parseYich5Url(url, expectedEmail);
+  }
+  if (host === "mail.yich8.com" && /^\/api\/controller\.php$/.test(url.pathname)) {
+    return parseYich8Url(url, expectedEmail);
+  }
+  return {
+    ok: false,
+    error: "只支持 yich5/yich6/yich7/yich8 的 api 链接，请检查粘贴内容，不要截断链接",
+  };
+}
+
 function parseYich8Email(value: string, defaultDomain: string): ParsedInput {
   let email = value;
   if (!email.includes("@")) {
@@ -116,6 +222,9 @@ function parseYich8Email(value: string, defaultDomain: string): ParsedInput {
   }
   if (domainOf(email) === "yich6.com") {
     return { ok: false, error: YICH6_FORMAT_HINT };
+  }
+  if (domainOf(email) === "yich5.com" || domainOf(email) === "yich7.com") {
+    return { ok: false, error: API_FORMAT_HINT };
   }
 
   return { ok: true, provider: "yich8", account: email, upstreamUrl: null };
@@ -137,7 +246,7 @@ export function parseCodeInput(rawInput: string, defaultDomain = "yich8.com"): P
 
   // 只粘贴 api 链接本身
   if (/^https?:\/\//i.test(value)) {
-    return parseYich6Url(value, null);
+    return parseApiUrl(value, null);
   }
 
   const separator = SEPARATOR_RE.exec(value);
@@ -146,7 +255,7 @@ export function parseCodeInput(rawInput: string, defaultDomain = "yich8.com"): P
     const right = value.slice(separator.index + separator[0].length).trim();
 
     if (/^https?:\/\//i.test(right)) {
-      return parseYich6Url(right, isEmail(left) ? left : null);
+      return parseApiUrl(right, isEmail(left) ? left : null);
     }
 
     if (isEmail(left) && domainOf(left) === "yich6.com") {
@@ -162,16 +271,41 @@ export function parseCodeInput(rawInput: string, defaultDomain = "yich8.com"): P
       };
     }
 
+    if (isEmail(left) && domainOf(left) === "yich7.com" && YICH7_TOKEN_RE.test(right)) {
+      const upstream = new URL("https://code.yich7.com/otp/c");
+      upstream.searchParams.set("t", right);
+      upstream.searchParams.set("format", "full");
+      return { ok: true, provider: "yich7", account: left, upstreamUrl: upstream };
+    }
+
+    if (isEmail(left) && domainOf(left) === "yich5.com" && UUID_RE.test(right)) {
+      return {
+        ok: true,
+        provider: "yich5",
+        account: left,
+        upstreamUrl: new URL(`http://141.11.92.91:8080/api/mail/${right}`),
+      };
+    }
+
+    if (isEmail(left) && domainOf(left) === "yich8.com" && right) {
+      // 邮箱----密码：新版随机密码直接用这个密码取码，老号固定密码同样适用
+      return {
+        ok: true,
+        provider: "yich8",
+        account: left,
+        upstreamUrl: buildYich8ApiUrl(left, right),
+      };
+    }
+
     if (isEmail(left)) {
-      // yich8 等固定密码邮箱粘贴整行 邮箱----密码：只取邮箱
       return parseYich8Email(left, defaultDomain);
     }
 
-    return { ok: false, error: "格式不正确：yich8 填邮箱，yich6 粘贴邮箱----api 整行" };
+    return { ok: false, error: `格式不正确：${API_FORMAT_HINT}` };
   }
 
   if (/\s/.test(value)) {
-    return { ok: false, error: "输入中不要带空格：yich8 填邮箱，yich6 粘贴邮箱----api 整行" };
+    return { ok: false, error: `输入中不要带空格：${API_FORMAT_HINT}` };
   }
 
   return parseYich8Email(value, defaultDomain);

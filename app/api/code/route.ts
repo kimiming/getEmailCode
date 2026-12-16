@@ -70,7 +70,7 @@ async function fetchUpstream(
 ): Promise<UpstreamResult> {
   const maxAttempts = provider === "yich6" ? 3 : 2;
   const timeoutMs = provider === "yich6" ? 17_000 : 20_000;
-  const label = provider === "yich6" ? "yich6 邮箱接口" : "邮箱服务";
+  const label = `${provider} 邮箱接口`;
 
   let lastStatus = 502;
   let lastError = `${label}连接失败，请稍后重试`;
@@ -120,6 +120,11 @@ async function fetchUpstream(
         continue;
       }
 
+      // yich7 没邮件时返回 404，按「还未来码」处理，不是接口故障
+      if (provider === "yich7" && upstream.status === 404) {
+        return { ok: true, text: "", attempts: attempt };
+      }
+
       // 中转限额（429）：错误信息直接透传给页面，不重试
       if (upstream.status === 429) {
         let message = "请求太频繁，请稍后再试";
@@ -142,9 +147,9 @@ async function fetchUpstream(
           ok: false,
           status: 400,
           error:
-            provider === "yich6"
-              ? "yich6 api 链接无效或 key 不对，请确认粘贴的是完整的邮箱----api 整行"
-              : "邮箱服务拒绝访问，请稍后重试",
+            provider === "yich8"
+              ? "邮箱服务拒绝访问，请确认邮箱和 api 链接正确后重试"
+              : `${provider} api 链接无效或凭证不对，请确认粘贴的是完整的邮箱----api 整行`,
           attempts: attempt,
         };
       }
