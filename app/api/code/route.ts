@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 // yich6 接口偶尔很慢或返回 502，需要留出自动重试的时间
 export const maxDuration = 60;
 
-const DEFAULT_BASE_URL = "http://mail.yich8.com/api/controller.php";
+const DEFAULT_BASE_URL = "https://muse.tggoumai.com/code-relay/controller.php";
 const DEFAULT_DOMAIN = "yich8.com";
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -63,7 +63,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * 因此失败时自动重试；yich8 同样重试一次。任何情况下都不记录上游链接，
  * 避免 yich6 的 key 进入日志。
  */
-async function fetchUpstream(url: URL, provider: MailProvider): Promise<UpstreamResult> {
+async function fetchUpstream(
+  url: URL,
+  provider: MailProvider,
+  clientIp?: string
+): Promise<UpstreamResult> {
   const maxAttempts = provider === "yich6" ? 3 : 2;
   const timeoutMs = provider === "yich6" ? 17_000 : 20_000;
   const label = provider === "yich6" ? "yich6 邮箱接口" : "邮箱服务";
@@ -83,6 +87,12 @@ async function fetchUpstream(url: URL, provider: MailProvider): Promise<Upstream
           accept: "application/json, text/plain, text/html;q=0.9, */*;q=0.8",
           "user-agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
+          // yich8 经 museAuto 中转：转发真实用户 IP 供中转做每日限额，
+          // 密钥只从环境变量读取，不写死在代码里
+          ...(provider === "yich8" && clientIp ? { "x-client-ip": clientIp } : {}),
+          ...(provider === "yich8" && process.env.RELAY_SECRET
+            ? { "x-relay-secret": process.env.RELAY_SECRET }
+            : {}),
         },
       });
 
@@ -108,6 +118,18 @@ async function fetchUpstream(url: URL, provider: MailProvider): Promise<Upstream
         lastStatus = 502;
         lastError = upstreamError;
         continue;
+      }
+
+      // 中转限额（429）：错误信息直接透传给页面，不重试
+      if (upstream.status === 429) {
+        let message = "请求太频繁，请稍后再试";
+        try {
+          const parsed = JSON.parse(text) as { error?: unknown };
+          if (typeof parsed.error === "string" && parsed.error) message = parsed.error;
+        } catch {
+          // 非 JSON 时用默认提示
+        }
+        return { ok: false, status: 429, error: message, attempts: attempt };
       }
 
       // 上游非 200：先看它有没有给出可读的错误信息（如 yich6 的 JSON 报错）
@@ -147,7 +169,12 @@ async function fetchUpstream(url: URL, provider: MailProvider): Promise<Upstream
   };
 }
 
-async function handleCodeRequest(rawInput: string): Promise<NextResponse> {
+function clientIpFrom(request: NextRequest): string | undefined {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return forwarded || request.headers.get("x-real-ip")?.trim() || undefined;
+}
+
+async function handleCodeRequest(rawInput: string, clientIp?: string): Promise<NextResponse> {
   const parsed = parseCodeInput(
     rawInput,
     process.env.MAIL_DOMAIN?.trim() || DEFAULT_DOMAIN
@@ -157,7 +184,7 @@ async function handleCodeRequest(rawInput: string): Promise<NextResponse> {
   }
 
   const upstreamUrl = parsed.upstreamUrl ?? buildYich8Url(parsed.account);
-  const result = await fetchUpstream(upstreamUrl, parsed.provider);
+  const result = await fetchUpstream(upstreamUrl, parsed.provider, clientIp);
 
   if (!result.ok) {
     return NextResponse.json(
@@ -187,7 +214,7 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("input") ??
     request.nextUrl.searchParams.get("email") ??
     "";
-  return handleCodeRequest(input);
+  return handleCodeRequest(input, clientIpFrom(request));
 }
 
 export async function POST(request: NextRequest) {
@@ -210,5 +237,5 @@ export async function POST(request: NextRequest) {
     input = "";
   }
 
-  return handleCodeRequest(input);
+  return handleCodeRequest(input, clientIpFrom(request));
 }
