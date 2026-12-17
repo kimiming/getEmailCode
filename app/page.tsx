@@ -121,12 +121,12 @@ export default function HomePage() {
     }
 
     // 整行 邮箱----api / 邮箱----key，或只粘贴 api 链接
-    const isApiLine = /-{4,}/.test(value) || /^https?:\/\//i.test(value);
+    const isApiLine = /-{3,}/.test(value) || /^https?:\/\//i.test(value);
     if (isApiLine) {
       const looksLikeApiLine =
         /yich6\.com\/api\/mail/i.test(value) ||
-        /^[A-Za-z0-9._%+-]+@yich6\.com-{4,}[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/i.test(value) ||
-        /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}-{4,}\S+$/.test(value);
+        /^[A-Za-z0-9._%+-]+@yich6\.com-{3,}[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/i.test(value) ||
+        /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}-{3,}\S+$/.test(value);
       if (!looksLikeApiLine) {
         message.warning("请粘贴完整的邮箱----api 整行，不要截断链接");
         return;

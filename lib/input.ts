@@ -29,7 +29,7 @@ const PREFIX_RE = /^[A-Za-z0-9._%+-]+$/;
 /** yich6 的 key 形如 UUID，也容忍其它足够长的字母数字串 */
 const YICH6_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 /** 分隔符：4 个或更多连字符（标准格式是恰好 4 个） */
-const SEPARATOR_RE = /-{4,}/;
+const SEPARATOR_RE = /-{3,}/;
 
 export const YICH6_FORMAT_HINT =
   "yich6 邮箱只填邮箱取不到码，请粘贴整行：邮箱----https://yich6.com/api/mail?...&key=...（或邮箱----key）";
