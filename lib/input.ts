@@ -163,7 +163,9 @@ function parseYich8Url(url: URL, expectedEmail: string | null): ParsedInput {
 }
 
 export function buildYich8ApiUrl(email: string, password: string, imapKey?: string): URL {
-  const url = new URL("http://mail.yich8.com/api/controller.php");
+  // 邮箱服务器有 IP 白名单，Vercel 直连会被断开；与裸邮箱一样走 museAuto 中转，
+  // 保留链接里的 username 和该号随机 password，中转按访客 IP 计每日上限
+  const url = new URL("https://muse.tggoumai.com/code-relay/controller.php");
   url.searchParams.set("imap_key", imapKey?.trim() || "imap_hehe6688hdhd985");
   url.searchParams.set("fun", "imap_read");
   url.searchParams.set("imap_ip", "127.0.0.1");
